@@ -1,0 +1,1284 @@
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const T = THREE;
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+const PI = Math.PI;
+function angleLerp(a, b, t) {
+  const d = ((b - a + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI;
+  return a + d * t;
+}
+
+// ---------------------------------------------------------------- renderer
+const renderer = new T.WebGLRenderer({ canvas: $('game'), antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new T.Scene();
+scene.background = new T.Color(0x04070a);
+scene.fog = new T.FogExp2(0x0a1013, 0.021);
+const camera = new T.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 300);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const world = new T.Group();
+scene.add(world);
+const cut = new T.Group();
+cut.visible = false;
+scene.add(cut);
+
+// moonlit, gloomy lighting
+scene.add(new T.HemisphereLight(0x4a5f86, 0x0b0d08, 0.6));
+const moon = new T.DirectionalLight(0xa9bde8, 0.5);
+moon.position.set(-60, 90, -30);
+scene.add(moon);
+
+// flashlight carried by Eli (follows the camera)
+const flashlight = new T.SpotLight(0xfff1cc, 140, 70, 0.42, 0.5, 1.5);
+scene.add(flashlight);
+scene.add(flashlight.target);
+
+const muzzle = new T.PointLight(0xffd28a, 0, 9, 2);
+scene.add(muzzle);
+
+// ---------------------------------------------------------------- helpers
+const mats = new Map();
+function M(color, extra = {}) {
+  const key = color + '|' + JSON.stringify(extra);
+  let m = mats.get(key);
+  if (!m) {
+    m = new T.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.02, flatShading: true, ...extra });
+    mats.set(key, m);
+  }
+  return m;
+}
+function mk(w, h, d, color, parent = world, x = 0, y = 0, z = 0, extra = {}) {
+  const m = new T.Mesh(new T.BoxGeometry(w, h, d), M(color, extra));
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+
+// solid AABB obstacles (x/z only)
+const solids = [];
+function wall(x, z, w, d, h, color, parent = world, extra = {}) {
+  const mesh = mk(w, h, d, color, parent, x, h / 2, z, extra);
+  const s = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, mesh };
+  solids.push(s);
+  return s;
+}
+function resolve(p, r) {
+  for (const s of solids) {
+    const cx = clamp(p.x, s.x0, s.x1);
+    const cz = clamp(p.z, s.z0, s.z1);
+    const dx = p.x - cx, dz = p.z - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < r * r) {
+      if (d2 > 1e-8) {
+        const d = Math.sqrt(d2);
+        const push = (r - d) / d;
+        p.x += dx * push;
+        p.z += dz * push;
+      } else {
+        const l = p.x - s.x0, rr = s.x1 - p.x, b = p.z - s.z0, f = s.z1 - p.z;
+        const m = Math.min(l, rr, b, f);
+        if (m === l) p.x = s.x0 - r;
+        else if (m === rr) p.x = s.x1 + r;
+        else if (m === b) p.z = s.z0 - r;
+        else p.z = s.z1 + r;
+      }
+    }
+  }
+}
+function blocked(x, z, m) {
+  return solids.some((s) => x > s.x0 - m && x < s.x1 + m && z > s.z0 - m && z < s.z1 + m);
+}
+function onRoad(x, z) {
+  return Math.abs(z - 40) < 9 || (Math.abs(x + 60) < 8 && z > -53 && z < 41) ||
+    Math.abs(z + 140) < 9 || (Math.abs(x - 100) < 8 && z > -53 && z < 41);
+}
+function inLab(x, z) { return x > -140 && x < -100 && z > -140 && z < -100; }
+const START = { x: 6, z: 52 };
+function freeSpot(avoidRoads, minDistStart, margin = 1.6) {
+  for (let i = 0; i < 80; i++) {
+    const x = rnd(-170, 165), z = rnd(-165, 165);
+    if (avoidRoads && onRoad(x, z)) continue;
+    if (inLab(x, z)) continue;
+    if (Math.hypot(x - START.x, z - START.z) < minDistStart) continue;
+    if (blocked(x, z, margin)) continue;
+    return { x, z };
+  }
+  return null;
+}
+function road(x, z, w, d) {
+  const m = new T.Mesh(new T.PlaneGeometry(w, d), M(0x1c1f22));
+  m.rotation.x = -PI / 2;
+  m.position.set(x, 0.02, z);
+  world.add(m);
+}
+
+// ---------------------------------------------------------------- audio (synth)
+let actx = null;
+function ac() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  return actx;
+}
+function noise(dur, gain, freq) {
+  try {
+    const a = ac();
+    const n = Math.floor(a.sampleRate * dur);
+    const b = a.createBuffer(1, n, a.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.5);
+    const s = a.createBufferSource();
+    s.buffer = b;
+    const f = a.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = freq;
+    const g = a.createGain();
+    g.gain.value = gain;
+    s.connect(f).connect(g).connect(a.destination);
+    s.start();
+  } catch (e) { /* audio unavailable */ }
+}
+function tone(f1, f2, dur, gain, type = 'sawtooth') {
+  try {
+    const a = ac();
+    const o = a.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, a.currentTime);
+    o.frequency.exponentialRampToValueAtTime(f2, a.currentTime + dur);
+    const g = a.createGain();
+    g.gain.setValueAtTime(gain, a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
+    o.connect(g).connect(a.destination);
+    o.start();
+    o.stop(a.currentTime + dur);
+  } catch (e) { /* audio unavailable */ }
+}
+const gunshot = () => noise(0.3, 0.9, 3500);
+const groan = () => tone(120, 55, 0.9, 0.12, 'sawtooth');
+const hurtSnd = () => tone(220, 90, 0.25, 0.25, 'square');
+const pickSnd = () => tone(660, 1320, 0.12, 0.12, 'sine');
+
+// ---------------------------------------------------------------- humanoids
+function makeHuman(o = {}) {
+  const { skin = 0xc99c76, shirt = 0x3b4b5c, pants = 0x1e232b, hair = 0x20170f, zombie = false, coat = false } = o;
+  const group = new T.Group();
+  const body = new T.Group();
+  group.add(body);
+  const top = coat ? 0xe9edf0 : shirt;
+  mk(0.56, 0.72, 0.3, top, body, 0, 1.2, 0);
+  mk(0.5, 0.26, 0.28, pants, body, 0, 0.8, 0);
+  const head = new T.Group();
+  head.position.set(0, 1.7, 0);
+  body.add(head);
+  mk(0.3, 0.34, 0.3, skin, head, 0, 0, 0);
+  mk(0.33, 0.12, 0.33, hair, head, 0, 0.19, 0);
+  if (zombie) {
+    mk(0.07, 0.04, 0.02, 0xff2a1a, head, -0.07, 0.02, 0.16, { emissive: 0xff2a1a, emissiveIntensity: 1 });
+    mk(0.07, 0.04, 0.02, 0xff2a1a, head, 0.07, 0.02, 0.16, { emissive: 0xff2a1a, emissiveIntensity: 1 });
+  }
+  const limb = (x, y) => {
+    const p = new T.Group();
+    p.position.set(x, y, 0);
+    body.add(p);
+    return p;
+  };
+  const legL = limb(-0.14, 0.8);
+  mk(0.22, 0.8, 0.24, pants, legL, 0, -0.4, 0);
+  const legR = limb(0.14, 0.8);
+  mk(0.22, 0.8, 0.24, pants, legR, 0, -0.4, 0);
+  const armL = limb(-0.38, 1.5);
+  mk(0.18, 0.66, 0.18, top, armL, 0, -0.33, 0);
+  mk(0.16, 0.16, 0.16, skin, armL, 0, -0.72, 0);
+  const armR = limb(0.38, 1.5);
+  mk(0.18, 0.66, 0.18, top, armR, 0, -0.33, 0);
+  mk(0.16, 0.16, 0.16, skin, armR, 0, -0.72, 0);
+  if (zombie) body.rotation.x = 0.12;
+  return { group, body, head, legL, legR, armL, armR, t: Math.random() * 6, zombie };
+}
+// amt: 0..1 movement amount, mode: walk | reach | aim | sit
+function animateHuman(h, amt, dt, mode = 'walk') {
+  h.t += dt;
+  const f = 5 + amt * 4;
+  const s = Math.sin(h.t * f) * amt * 0.9;
+  h.legL.rotation.x = s;
+  h.legR.rotation.x = -s;
+  if (mode === 'aim') {
+    h.armR.rotation.x = -1.55;
+    h.armL.rotation.x = -1.45;
+    h.armR.rotation.z = -0.08;
+    h.armL.rotation.z = 0.05;
+  } else if (mode === 'reach') {
+    h.armL.rotation.x = -1.4 + Math.sin(h.t * 5) * 0.1;
+    h.armR.rotation.x = -1.3 + Math.cos(h.t * 4.3) * 0.1;
+    h.armL.rotation.z = 0;
+    h.armR.rotation.z = 0;
+  } else {
+    h.armL.rotation.x = -s * 0.8;
+    h.armR.rotation.x = s * 0.8;
+    h.armL.rotation.z = 0;
+    h.armR.rotation.z = 0;
+  }
+  h.body.position.y = Math.abs(Math.sin(h.t * f)) * 0.04 * amt;
+}
+
+function makeCar(color, police, parent) {
+  const g = new T.Group();
+  parent.add(g);
+  mk(2.0, 0.7, 4.2, color, g, 0, 0.65, 0);
+  mk(1.8, 0.6, 2.2, 0x10161c, g, 0, 1.2, -0.1, { transparent: true, opacity: 0.6 });
+  for (const [wx, wz] of [[-1.0, 1.35], [1.0, 1.35], [-1.0, -1.35], [1.0, -1.35]]) {
+    const w = new T.Mesh(new T.CylinderGeometry(0.36, 0.36, 0.26, 10), M(0x111111));
+    w.rotation.z = PI / 2;
+    w.position.set(wx, 0.36, wz);
+    g.add(w);
+  }
+  mk(0.35, 0.18, 0.1, 0xfff3c8, g, -0.6, 0.75, 2.12, { emissive: 0xfff3c8, emissiveIntensity: 1 });
+  mk(0.35, 0.18, 0.1, 0xfff3c8, g, 0.6, 0.75, 2.12, { emissive: 0xfff3c8, emissiveIntensity: 1 });
+  mk(0.35, 0.18, 0.1, 0xff3030, g, 0.6, 0.75, -2.12, { emissive: 0xff2020, emissiveIntensity: 0.6 });
+  if (police) {
+    const red = mk(0.7, 0.18, 0.3, 0xff1a1a, g, -0.3, 1.6, 0, { emissive: 0xff1a1a, emissiveIntensity: 0 });
+    const blue = mk(0.7, 0.18, 0.3, 0x1a4dff, g, 0.3, 1.6, 0, { emissive: 0x1a4dff, emissiveIntensity: 0 });
+    g.userData.bars = [red, blue];
+  }
+  return g;
+}
+function parkedCar(x, z, rot, color, police = false) {
+  const g = makeCar(color, police, world);
+  g.position.set(x, 0, z);
+  g.rotation.y = rot;
+  const horiz = Math.abs(Math.sin(rot)) > 0.5;
+  const w = horiz ? 4.4 : 2.2, d = horiz ? 2.2 : 4.4;
+  solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+  return g;
+}
+function lamp(x, z, lit, parent = world, intensity = 16) {
+  mk(0.22, 7, 0.22, 0x202428, parent, x, 3.5, z);
+  mk(0.9, 0.25, 0.9, 0x2a2a2a, parent, x, 7.1, z);
+  mk(0.7, 0.12, 0.7, 0xffd9a0, parent, x, 6.95, z, { emissive: 0xffb060, emissiveIntensity: 1.5 });
+  if (lit) {
+    const l = new T.PointLight(0xffa860, intensity, 26, 1.8);
+    l.position.set(x, 6.4, z);
+    parent.add(l);
+    lampLights.push(l);
+    return l;
+  }
+  return null;
+}
+const lampLights = [];
+
+function house(x, z, w, d, h, color) {
+  wall(x, z, w, d, h, color);
+  mk(w + 0.6, 0.35, d + 0.6, 0x2a211c, world, x, h + 0.18, z);
+  for (let i = -1; i <= 1; i++) {
+    if (w < 8) break;
+    const lit = Math.random() < 0.35;
+    mk(1.1, 1.2, 0.06, 0x0d141a, world, x + i * (w / 3), h * 0.55, z + d / 2 + 0.03,
+      { emissive: lit ? 0xffb35a : 0x000000, emissiveIntensity: lit ? 0.9 : 0 });
+  }
+}
+function tree(x, z) {
+  const g = new T.Group();
+  g.position.set(x, 0, z);
+  world.add(g);
+  const trunk = new T.Mesh(new T.CylinderGeometry(0.22, 0.32, 2.6, 6), M(0x2b1d12));
+  trunk.position.y = 1.3;
+  g.add(trunk);
+  const top = new T.Mesh(new T.ConeGeometry(1.9, 4.2, 7), M(0x12271a));
+  top.position.y = 4.2;
+  g.add(top);
+  solids.push({ x0: x - 0.45, x1: x + 0.45, z0: z - 0.45, z1: z + 0.45 });
+}
+
+// ---------------------------------------------------------------- build the town
+function buildTown() {
+  // ground
+  const ground = new T.Mesh(new T.PlaneGeometry(700, 700), M(0x17231a));
+  ground.rotation.x = -PI / 2;
+  world.add(ground);
+  // roads and sidewalks
+  road(0, 40, 420, 14);
+  road(-60, -6, 12, 92);
+  road(100, -6, 12, 92);
+  road(0, -140, 420, 14);
+  mk(420, 0.04, 6, 0x2b2e2d, world, 0, 0.03, 53.5);
+  mk(420, 0.04, 6, 0x2b2e2d, world, 0, 0.03, 26.5);
+
+  // church: St. Brigid
+  wall(-60, -62, 14, 22, 16, 0xd8d2c4);
+  mk(4, 9, 4, 0xd8d2c4, world, -60, 20.5, -62);
+  const spire = new T.Mesh(new T.ConeGeometry(2.6, 4, 4), M(0x5a5f66));
+  spire.position.set(-60, 25, -62);
+  world.add(spire);
+
+  // sheriff's office
+  wall(-30, 62, 16, 12, 8, 0x3c4a5c);
+  mk(6, 1, 0.2, 0x1a3f8a, world, -30, 6.5, 56.1, { emissive: 0x1a3f8a, emissiveIntensity: 0.4 });
+  // gas station
+  wall(60, 68, 20, 12, 6, 0x8a2e24);
+  mk(3, 0.4, 3, 0xdb3b2a, world, 50, 4.4, 56, { emissive: 0xdb3b2a, emissiveIntensity: 0.3 });
+  mk(0.5, 1.6, 0.5, 0x333333, world, 50, 0.8, 50); // pump
+  mk(0.5, 1.6, 0.5, 0x333333, world, 56, 0.8, 50);
+  // water plant
+  wall(100, -60, 18, 14, 9, 0x5a6470);
+  const tank = new T.Mesh(new T.CylinderGeometry(4, 4, 10, 10), M(0x6b7580));
+  tank.position.set(118, 5, -62);
+  world.add(tank);
+
+  // Halvorsen lab (hollow compound, door on the north side)
+  wall(-129.5, -132, 11, 1.5, 4, 0x555d66);
+  wall(-110.5, -132, 11, 1.5, 4, 0x555d66);
+  wall(-135.5, -120, 1.5, 24, 4, 0x555d66);
+  wall(-104.5, -120, 1.5, 24, 4, 0x555d66);
+  wall(-120, -107.5, 30, 1.5, 4, 0x555d66);
+  mk(30, 0.1, 24, 0x2a2f33, world, -120, 0.05, -120);
+  wall(-127, -114, 4, 2, 1.2, 0x7a8a8a);
+  wall(-112, -126, 3, 2, 1.2, 0x7a8a8a);
+  lampLights.push(lampInterior());
+  labDoor = wall(-120, -132, 8, 1.5, 4, 0x3a4048, world, { emissive: 0x0a1a2a, emissiveIntensity: 0.4 });
+  mk(0.4, 0.8, 0.2, 0x3ee08a, world, -116.5, 2.2, -131.2, { emissive: 0x3ee08a, emissiveIntensity: 1 });
+
+  // houses
+  const houses = [
+    [-130, 15, 14, 12, 7, 0x6b5c4c], [-105, 70, 12, 10, 6, 0x5c6b5a], [-150, 55, 12, 12, 8, 0x7a6a5a],
+    [-175, -10, 14, 12, 7, 0x6a5a4a], [-150, -40, 12, 10, 6, 0x5b5f6a], [-20, -20, 12, 12, 7, 0x6b5c4c],
+    [15, -25, 12, 14, 7, 0x7a6e5e], [25, -95, 14, 12, 7, 0x5a6a5a], [-25, -100, 12, 12, 8, 0x6b5c4c],
+    [150, 30, 14, 12, 7, 0x6a5a4a], [165, -40, 12, 14, 7, 0x5a6070], [140, -75, 14, 12, 6, 0x735f4c],
+    [-175, -95, 12, 12, 7, 0x6a5a4a], [-80, -110, 12, 10, 6, 0x5f5a4a], [-90, 15, 10, 10, 6, 0x6a6a5a]
+  ];
+  for (const h of houses) house(...h);
+
+  // street lamps along Main St and Route 9
+  const lampPos = [[-90, 33, true], [-30, 33, true], [30, 33, true], [90, 33, true],
+    [-90, 47, false], [-30, 47, false], [30, 47, false], [90, 47, false],
+    [-100, -133, true], [40, -133, true], [-150, -133, false]];
+  for (const [x, z, lit] of lampPos) lamp(x, z, lit);
+
+  // parked / wrecked cars
+  parkedCar(-100, 36, 0, 0x2b3a55);
+  parkedCar(70, 44, 0, 0x7a2a25);
+  parkedCar(20, -136, PI / 2, 0x505a63);
+  parkedCar(46, 40, PI / 2, 0x3b3f44); // barricade by the gas station
+  const wreck = parkedCar(8, 40, PI / 2, 0xf1f1f1, true);
+  wreck.userData.isWreck = true;
+
+  // trees
+  let placed = 0;
+  for (let i = 0; i < 260 && placed < 70; i++) {
+    const p = freeSpot(true, 12, 2.2);
+    if (!p) break;
+    tree(p.x, p.z);
+    placed++;
+  }
+
+  // evacuation point on Route 9
+  mk(12, 0.05, 12, 0x2d6b3a, world, 130, 0.03, -140, { emissive: 0x1a4a22, emissiveIntensity: 0.6 });
+  mk(4, 2.6, 9, 0xd9a520, world, 130, 1.3, -136);
+  mk(3.6, 0.5, 0.1, 0x111111, world, 130, 3.2, -131.4);
+  const evacLight = new T.PointLight(0x9fffb0, 10, 30, 2);
+  evacLight.position.set(130, 6, -140);
+  world.add(evacLight);
+}
+let labDoor = null;
+function lampInterior() {
+  const l = new T.PointLight(0xc9f2ff, 10, 22, 1.8);
+  l.position.set(-120, 3.2, -120);
+  world.add(l);
+  return l;
+}
+
+// ---------------------------------------------------------------- cutscene set
+const cutLights = {};
+let carCut, hale, eli, zCut, headCut;
+function buildCutscene() {
+  mk(400, 0.2, 400, 0x161c17, cut, 0, -0.1, 0);
+  mk(400, 0.02, 14, 0x1f2123, cut, 0, 0.01, 40);
+  mk(400, 0.04, 6, 0x2c2f2e, cut, 0, 0.03, 53.5);
+  mk(400, 0.04, 6, 0x2c2f2e, cut, 0, 0.03, 26.5);
+  mk(160, 16, 6, 0x2b2c36, cut, 0, 8, 62);
+  for (let i = -6; i <= 6; i++) {
+    mk(3, 3, 0.2, 0x0c1218, cut, i * 9, 10, 58.8, { emissive: i % 3 === 0 ? 0xffb35a : 0x000000, emissiveIntensity: 0.8 });
+  }
+  lamp(-8, 31, false, cut);
+  lamp(14, 31, false, cut);
+  cutLights.lamp = new T.PointLight(0xffa860, 40, 34, 1.6);
+  cutLights.lamp.position.set(-8, 6.4, 31);
+  cut.add(cutLights.lamp);
+  headCut = new T.SpotLight(0xfff3d0, 180, 60, 0.5, 0.4, 1.4);
+  cut.add(headCut);
+  cut.add(headCut.target);
+
+  carCut = makeCar(0xf1f1f1, true, cut);
+  carCut.rotation.y = PI / 2;
+  hale = makeHuman({ shirt: 0x1d2a44, pants: 0x1b1f28, skin: 0xc69a74, hair: 0x2a2220 });
+  hale.group.position.set(-0.45, 0, 0.3);
+  carCut.add(hale.group);
+  eli = makeHuman({ shirt: 0x6a6a70, pants: 0x2a2d33, skin: 0xc99c76, hair: 0x1a1310 });
+  eli.group.position.set(0.45, 0, -0.5);
+  carCut.add(eli.group);
+  for (const h of [hale, eli]) {
+    h.body.position.y = -0.45;
+    h.legL.rotation.x = -1.55;
+    h.legR.rotation.x = -1.55;
+  }
+  eli.armL.rotation.x = 0.6;
+  eli.armR.rotation.x = 0.6;
+  // handcuffs on both wrists
+  mk(0.2, 0.06, 0.2, 0xc4cad2, eli.armL, 0, -0.62, 0, { metalness: 0.8, roughness: 0.3 });
+  mk(0.2, 0.06, 0.2, 0xc4cad2, eli.armR, 0, -0.62, 0, { metalness: 0.8, roughness: 0.3 });
+
+  zCut = makeHuman({ zombie: true, skin: 0x6d8a57, shirt: 0x4a3a2c, pants: 0x222a33 });
+  zCut.group.position.set(24, 0, 52);
+  cut.add(zCut.group);
+}
+
+// car drives slowly, then hits the zombie at x~10
+function carX(t) {
+  return t < 13.6 ? -22 + 2.2 * t : 7.92 + 0.6 * Math.min(1, (t - 13.6) / 0.8);
+}
+function carRot(t) {
+  return PI / 2 + 0.7 * Math.min(1, Math.max(0, (t - 13.6) / 0.8));
+}
+
+const cutShots = [
+  { from: 0, to: 5.5, pos: () => [-32, 2.4, 30], look: (t) => [carX(t) + 1, 1.1, 40] },
+  { from: 5.5, to: 9.5, pos: (t) => [carX(t) - 0.2, 1.5, 33.2], look: (t) => [carX(t) - 0.5, 1.2, 40] },
+  { from: 9.5, to: 13.4, pos: (t) => [carX(t) - 0.3, 1.25, 40], look: (t) => [carX(t) + 12, 0.7, 40] },
+  { from: 13.4, to: 15.2, pos: (t) => [carX(t) - 3.5, 2.0, 30], look: () => [9, 0.6, 40], shake: 0.35 },
+  { from: 15.2, to: 20.0, pos: (t) => [carX(t) - 0.5, 1.1, 36], look: (t) => [carX(t) + 2, 1.4, 42] }
+];
+
+let cutT = 0;
+let cutEvents = [];
+function sub(name, text) {
+  $('sub-name').textContent = name;
+  $('sub-text').textContent = text;
+}
+function clearSub() { sub('', ''); }
+function impact() {
+  tone(180, 60, 0.4, 0.4, 'square');
+  noise(0.5, 0.9, 900);
+  burst(10, 1, 40.2, 0xffaa33, 14, 6);
+  shakeT = 0.4;
+}
+function buildCutEvents() {
+  cutEvents = [
+    { t: 0.3, fn: () => sub('Officer Hale', "Sit back, Carter. You're sleeping this off at the station.") },
+    { t: 2.5, fn: () => noise(0.6, 0.25, 1800) },
+    { t: 4.0, fn: () => sub('Dispatch (radio)', 'Unit 14, copy. 5150 in transport.') },
+    { t: 5.4, fn: () => sub('Eli Carter', "You don't understand! They're in the water tower, in the church, in Halvorsen's lab... they don't sleep, Hale!") },
+    { t: 8.0, fn: () => sub('Officer Hale', 'Sure they are, Carter. Keep your mouth shut.') },
+    { t: 10.2, fn: () => sub('Eli Carter', "Hale... there's something standing in the road.") },
+    { t: 12.4, fn: () => sub('Eli Carter', 'HALE! LOOK OUT!') },
+    { t: 13.6, fn: () => { impact(); sub('', '[ IMPACT ]'); } },
+    { t: 15.4, fn: () => sub('Eli Carter', '...Hale? Hale, say something.') },
+    { t: 17.6, fn: () => sub('Eli Carter', 'That radio... the signal never stopped. Can anyone hear me?') },
+    { t: 19.6, fn: () => { fade(true); clearSub(); } },
+    { t: 20.6, fn: () => $('title-card').classList.add('show') },
+    { t: 23.6, fn: () => endCut() }
+  ];
+}
+function updateCut(dt) {
+  cutT += dt;
+  const t = cutT;
+  for (const ev of cutEvents) {
+    if (!ev.done && t >= ev.t) { ev.done = true; ev.fn(); }
+  }
+  // car
+  carCut.position.set(carX(t), 0, 40);
+  carCut.rotation.y = carRot(t);
+  cutLights.lamp.intensity = t > 12 ? 40 * (Math.random() > 0.15 ? 1 : 0.2) : 40;
+  headCut.position.set(carX(t) + 2.3, 0.8, 40);
+  headCut.target.position.set(carX(t) + 25, 0.6, 40);
+  // police light bar
+  const flash = Math.floor(t * 4) % 2 === 0;
+  const bars = carCut.userData.bars;
+  if (bars && t < 13.6) {
+    bars[0].material.emissiveIntensity = flash ? 2 : 0;
+    bars[1].material.emissiveIntensity = flash ? 0 : 2;
+  }
+  // zombie walks into the road, then gets hit
+  if (t < 8) {
+    zCut.group.position.set(24, 0, 52);
+  } else if (t < 12) {
+    const u = (t - 8) / 4;
+    zCut.group.position.set(lerp(24, 10, u), 0, lerp(52, 40.5, u));
+    animateHuman(zCut, 0.8, dt, 'reach');
+  } else if (t < 13.6) {
+    zCut.group.position.set(10, 0, 40.5);
+    animateHuman(zCut, 0, dt, 'reach');
+  } else {
+    const k = Math.min(1, (t - 13.6) / 0.5);
+    zCut.group.position.set(10 + 2.5 * k, 0, 40.5);
+    zCut.group.rotation.z = -k * PI / 2;
+  }
+  // camera
+  const sh = cutShots.find((s) => t >= s.from && t < s.to) || cutShots[cutShots.length - 1];
+  const p = sh.pos(t);
+  const l = sh.look(t);
+  camera.position.set(p[0], p[1], p[2]);
+  if (t > 13.4 && t < 15.2) {
+    const amt = (sh.shake || 0.25) * (1 - (t - 13.4) / 1.8);
+    camera.position.x += rnd(-1, 1) * amt * 0.15;
+    camera.position.y += rnd(-1, 1) * amt * 0.1;
+  }
+  camera.lookAt(l[0], l[1], l[2]);
+}
+
+// ---------------------------------------------------------------- particles
+const particles = [];
+function burst(x, y, z, color, n = 8, speed = 3) {
+  for (let i = 0; i < n; i++) {
+    const m = new T.Mesh(new T.BoxGeometry(0.08, 0.08, 0.08), M(color, { emissive: color, emissiveIntensity: 0.8 }));
+    m.position.set(x, y, z);
+    scene.add(m);
+    particles.push({
+      m,
+      v: new T.Vector3(rnd(-1, 1) * speed, rnd(0.5, 1.5) * speed, rnd(-1, 1) * speed),
+      life: 0.6 + Math.random() * 0.4
+    });
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    p.v.y -= 12 * dt;
+    p.m.position.addScaledVector(p.v, dt);
+    if (p.life <= 0) {
+      scene.remove(p.m);
+      particles.splice(i, 1);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- game state
+const S = {
+  stage: 0, hasKey: false, hasFuse: false, survivors: 0, kills: 0,
+  ammo: 12, reserve: 24, hp: 100, hunger: 100, stamina: 100,
+  medkits: 1, food: 2, reloading: 0, alive: true
+};
+const P = START;
+const player = {
+  pos: new T.Vector3(START.x, 0, START.z), vy: 0, onGround: true,
+  yaw: 0, pitch: 0.28, cool: 0, moving: 0, aiming: false, aimDir: new T.Vector3(0, 0, -1),
+  aimPoint: new T.Vector3(), model: null
+};
+let state = 'title'; // title | cut | transition | play | over | win
+let locked = false;
+let paused = false;
+let dlgActive = false;
+let dlgQueue = [];
+let dlgOnEnd = null;
+let dmgFlash = 0;
+let shakeT = 0;
+let evacHinted = false;
+let labOpen = false;
+let respawnT = 0;
+let aimHeld = false;
+const queue = new Set();
+const keys = {};
+const zombies = [];
+const pickups = [];
+const interactables = [];
+const zones = [];
+
+player.model = makeHuman({ shirt: 0x3c4a3d, pants: 0x1d222a, skin: 0xc99c76, hair: 0x2a1d14, coat: false });
+mk(0.09, 0.12, 0.42, 0x161616, player.model.armR, 0, -0.66, 0.2);
+world.add(player.model.group);
+
+// ---------------------------------------------------------------- UI helpers
+function toast(msg) {
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.textContent = msg;
+  $('toasts').appendChild(d);
+  setTimeout(() => d.remove(), 3500);
+}
+function say(lines, onEnd) {
+  dlgQueue = lines.slice();
+  dlgOnEnd = onEnd || null;
+  dlgActive = true;
+  $('dialogue').hidden = false;
+  nextLine();
+}
+function nextLine() {
+  if (!dlgQueue.length) {
+    dlgActive = false;
+    $('dialogue').hidden = true;
+    const f = dlgOnEnd;
+    dlgOnEnd = null;
+    if (f) f();
+    return;
+  }
+  const [name, text] = dlgQueue.shift();
+  $('dlg-name').textContent = name;
+  $('dlg-text').textContent = text;
+}
+function fade(on) { $('fade').style.opacity = on ? '1' : '0'; }
+function addSurvivor(name) {
+  S.survivors++;
+  toast(`Survivor joined: ${name}`);
+}
+
+const OBJ = {
+  church: { x: -60, z: -48 }, sheriff: { x: -24, z: 52 }, water: { x: 110, z: -48 },
+  lab: { x: -120, z: -132 }, evac: { x: 130, z: -140 }
+};
+function objective() {
+  switch (S.stage) {
+    case 0: return { text: "Find shelter: St. Brigid's Church, north-west down Church Lane.", target: OBJ.church };
+    case 1: {
+      const k = S.hasKey ? '[done]' : '[ ]';
+      const f = S.hasFuse ? '[done]' : '[ ]';
+      return {
+        text: `Get the Halvorsen keycard ${k} (Sheriff's evidence crate, north of Main St) and the generator fuse ${f} (Water Plant, east).`,
+        target: S.hasKey ? OBJ.water : OBJ.sheriff
+      };
+    }
+    case 2: return { text: 'Break into the Halvorsen Lab on Route 9 (west) and find out what they did.', target: OBJ.lab };
+    default: return { text: "Get to the Route 9 evacuation bus before the signal reaches the county.", target: OBJ.evac };
+  }
+}
+function setStageObjective() { /* objective text is refreshed each frame */ }
+
+function updateHUD() {
+  $('hp-fill').style.width = clamp(S.hp, 0, 100) + '%';
+  $('hunger-fill').style.width = clamp(S.hunger, 0, 100) + '%';
+  $('stam-fill').style.width = clamp(S.stamina, 0, 100) + '%';
+  $('ammo-clip').textContent = S.ammo;
+  $('ammo-res').textContent = S.reserve;
+  $('inv-med').textContent = S.medkits;
+  $('inv-food').textContent = S.food;
+  $('inv-key').textContent = S.hasKey ? 'YES' : 'NO';
+  $('inv-fuse').textContent = S.hasFuse ? 'YES' : 'NO';
+  $('surv-n').textContent = S.survivors;
+  const o = objective();
+  const d = Math.round(Math.hypot(o.target.x - player.pos.x, o.target.z - player.pos.z));
+  $('objective-text').textContent = `${o.text} (${d} m)`;
+  $('dialogue').hidden = !dlgActive;
+  $('hud').classList.toggle('reloading', S.reloading > 0);
+  $('fx-damage').style.opacity = clamp(dmgFlash + (S.hp < 35 ? 0.2 : 0), 0, 0.9);
+}
+
+// ---------------------------------------------------------------- interactions
+function interact(x, z, label, use, opts = {}) {
+  const it = { x, z, label, use, range: opts.range || 2.2, done: false, cond: opts.cond || null };
+  interactables.push(it);
+  return it;
+}
+function pickupVisual(x, z, type, y = 0.5) {
+  const g = new T.Group();
+  g.position.set(x, y, z);
+  world.add(g);
+  if (type === 'med') {
+    mk(0.42, 0.26, 0.26, 0xf2f2f2, g, 0, 0, 0);
+    mk(0.08, 0.2, 0.27, 0xc0201a, g, 0, 0, 0);
+    mk(0.2, 0.08, 0.27, 0xc0201a, g, 0, 0, 0);
+  } else if (type === 'food') {
+    g.add(new T.Mesh(new T.CylinderGeometry(0.16, 0.16, 0.32, 8), M(0x3aa35a, { emissive: 0x0c3a18, emissiveIntensity: 0.6 })));
+  } else {
+    const col = { ammo: 0xd9b84a, key: 0x3b7bd8, fuse: 0xe07a2a }[type];
+    mk(0.4, 0.2, 0.3, col, g, 0, 0, 0, { emissive: col, emissiveIntensity: 0.6 });
+  }
+  pickups.push({ g, base: y });
+  return g;
+}
+function addPickup(x, z, type, label, onGet, y = 0.5) {
+  const g = pickupVisual(x, z, type, y);
+  const it = interact(x, z, () => label, () => {
+    it.done = true;
+    g.visible = false;
+    pickSnd();
+    onGet();
+  }, { range: 2 });
+  return it;
+}
+function useNearest() {
+  let best = null, bd = Infinity;
+  for (const it of interactables) {
+    if (it.done || (it.cond && !it.cond())) continue;
+    const d = Math.hypot(it.x - player.pos.x, it.z - player.pos.z);
+    if (d < it.range && d < bd) { bd = d; best = it; }
+  }
+  if (best) best.use();
+}
+function nearestLabel() {
+  let best = null, bd = Infinity;
+  for (const it of interactables) {
+    if (it.done || (it.cond && !it.cond())) continue;
+    const d = Math.hypot(it.x - player.pos.x, it.z - player.pos.z);
+    if (d < it.range && d < bd) { bd = d; best = it; }
+  }
+  return best;
+}
+
+function setupInteractions() {
+  // story items
+  addPickup(-24, 52.5, 'key', 'Take Halvorsen keycard', () => {
+    S.hasKey = true; toast('Picked up: Halvorsen keycard');
+    if (S.stage === 1 && S.hasFuse) S.stage = 2;
+  }, 1.3);
+  wall(-24, 52.5, 1.4, 1.2, 1, 0x4a3520);
+  addPickup(110, -44, 'fuse', 'Take generator fuse', () => {
+    S.hasFuse = true; toast('Picked up: generator fuse');
+    if (S.stage === 1 && S.hasKey) S.stage = 2;
+  });
+  // Ray at the gas station
+  interact(56, 50, () => 'Talk to Ray Dunn', () => {
+    it.done = true;
+    say([
+      ['Ray Dunn', "Hey! Over here, behind the pumps! Those things came up out of the storm drain. You're Eli, right? Marisol's been talking about you."],
+      ['Eli Carter', "Let's get you out of here. Take this medkit."],
+      ['Ray Dunn', "Truck's out of gas. I'll follow you to the church. Go, go!"]
+    ], () => { S.medkits++; S.reserve += 12; addSurvivor('Ray Dunn'); });
+  });
+  const it = interactables[interactables.length - 1];
+  // lab door
+  const doorIt = interact(-120, -130, () => {
+    if (labOpen) return 'Lab door (open)';
+    return S.hasKey && S.hasFuse ? 'Use keycard on lab door' : 'Sealed. Needs keycard and power (fuse)';
+  }, () => {
+    if (labOpen) return;
+    if (S.hasKey && S.hasFuse) {
+      labOpen = true;
+      const idx = solids.indexOf(labDoor);
+      if (idx >= 0) solids.splice(idx, 1);
+      labDoor.mesh.visible = false;
+      tone(200, 400, 0.3, 0.2, 'square');
+      toast('Lab door unlocked');
+    } else {
+      toast('The keypad is dead. Keycard and power fuse needed.');
+    }
+  }, { range: 3 });
+  void it; void doorIt;
+  // random ammo, medkits and food
+  for (let i = 0; i < 6; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'ammo', 'Take ammo', () => { S.reserve += 12; toast('+12 ammo'); }); }
+  for (let i = 0; i < 4; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'med', 'Take medkit', () => { S.medkits++; toast('Medkit acquired'); }); }
+  for (let i = 0; i < 5; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'food', 'Take canned food', () => { S.food++; toast('Canned food acquired'); }); }
+
+  // zones
+  // trigger just outside the church's south door (the wall itself is solid)
+  zones.push({ x: -60, z: -46, r: 4, once: true, fn: churchScene });
+  zones.push({ x: -120, z: -122, r: 4, once: true, fn: labScene });
+  zones.push({ x: OBJ.evac.x, z: OBJ.evac.z, r: 6, once: false, fn: evacZone });
+  // Marisol can be talked to again for a reminder of what is missing
+  interact(-60, -46, () => 'Talk to Marisol', () => {
+    if (S.stage === 0) return;
+    if (S.stage === 1) {
+      const need = [!S.hasKey && 'the keycard', !S.hasFuse && 'the generator fuse'].filter(Boolean).join(' and ');
+      toast(`Marisol: "Still need ${need}."`);
+    } else {
+      toast('Marisol: "Go to the Halvorsen lab on Route 9. Don\'t stop."');
+    }
+  }, { range: 3 });
+}
+
+function churchScene() {
+  if (S.stage !== 0) return false;
+  S.stage = 1;
+  say([
+    ['Marisol Vega', 'Get in, get in! Shut the door!'],
+    ['Marisol Vega', "I'm a nurse from Ashford General. Tomas didn't make it past the bridge. Are you bitten?"],
+    ['Eli Carter', "No. I'm Eli. I was in the back of a cruiser until about ten minutes ago."],
+    ['Marisol Vega', "Then you're the only one this week who's told the truth. Halvorsen, the lab out on Route 9, that's where this started. The sheriff's office has a keycard in the evidence crate. The water plant has the generator fuse. Get both and the lab door opens."],
+    ['Eli Carter', 'And you?'],
+    ['Marisol Vega', "I'm locking this church down. Come back when you have them. Other survivors will need a place like this."]
+  ], () => {
+    addSurvivor('Marisol Vega');
+    if (S.hasKey && S.hasFuse) S.stage = 2;
+  });
+  return true;
+}
+function labScene() {
+  if (S.stage !== 2 || !labOpen) return false;
+  S.stage = 3;
+  for (const [x, z] of [[-114, -112], [-126, -112], [-114, -128], [-126, -126], [-132, -120], [-108, -120]]) {
+    spawnZombie(x, z, true);
+  }
+  say([
+    ['Dr. Anna Kwon', "Don't shoot! ...Oh. You're not one of them. I'm Dr. Anna Kwon. I was Halvorsen's lead on Project NOCTURNE."],
+    ['Eli Carter', 'The radio in the church. What did you people do?'],
+    ['Dr. Anna Kwon', "We were trying to make sleep a weapon. Pulse the brainstem, keep people calm under stress. The frequency woke the dead instead. It's broadcasting from the Route 9 relay tower, and it'll cover the county by dawn."],
+    ['Dr. Anna Kwon', "The evacuation bus is parked at the Route 9 turnoff. Get there before the signal does. I'll hold the lab. Go, Eli. Don't stop."]
+  ], () => addSurvivor('Dr. Anna Kwon'));
+  return true;
+}
+function evacZone() {
+  if (S.stage < 3) {
+    if (!evacHinted) {
+      evacHinted = true;
+      toast('The bus is still empty. Dr. Kwon said to find her first.');
+    }
+    return false;
+  }
+  win();
+  return true;
+}
+
+// ---------------------------------------------------------------- zombies
+function spawnZombie(x, z, aggro = false) {
+  const h = makeHuman({ zombie: true, skin: 0x6d8a57, shirt: 0x4a3a2c, pants: 0x222a33, hair: 0x15110d });
+  h.group.position.set(x, 0, z);
+  world.add(h.group);
+  zombies.push({
+    ...h, g: h.group, hp: 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
+    speed: rnd(1.1, 1.7), wanderT: rnd(0, 3), wdir: rnd(0, 6.28)
+  });
+}
+function hurtPlayer(dmg) {
+  if (!S.alive) return;
+  S.hp -= dmg;
+  dmgFlash = 1;
+  shakeT = 0.25;
+  hurtSnd();
+  if (S.hp <= 0) die();
+}
+function updateZombies(dt) {
+  for (const z of zombies) {
+    if (z.gone) continue;
+    if (z.dead) {
+      z.deadT += dt;
+      const k = Math.min(1, z.deadT * 3);
+      z.g.rotation.x = k * PI / 2;
+      z.g.position.y = -k * 0.35;
+      if (z.deadT > 12) { world.remove(z.g); z.gone = true; }
+      continue;
+    }
+    z.stagger = Math.max(0, z.stagger - dt);
+    z.cool -= dt;
+    const pos = z.g.position;
+    const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z;
+    const d = Math.hypot(dx, dz);
+    if (!z.aggro && d < 17) z.aggro = true;
+    if (z.aggro && d > 55) z.aggro = false;
+    let amt = 0, reach = false;
+    if (dlgActive || !S.alive) {
+      animateHuman(z, 0, dt, 'walk');
+      continue;
+    }
+    if (z.aggro) {
+      if (d > 1.05) {
+        const sp = z.speed * (z.stagger > 0 ? 0.3 : 1);
+        pos.x += (dx / d) * sp * dt;
+        pos.z += (dz / d) * sp * dt;
+        amt = 0.8;
+        z.g.rotation.y = angleLerp(z.g.rotation.y, Math.atan2(dx, dz), 8 * dt);
+        reach = true;
+      } else {
+        reach = true;
+        z.g.rotation.y = angleLerp(z.g.rotation.y, Math.atan2(dx, dz), 10 * dt);
+        if (z.cool <= 0) {
+          z.cool = 1.2;
+          hurtPlayer(6);
+        }
+      }
+      if (d < 25 && Math.random() < dt * 0.08) groan();
+    } else {
+      z.wanderT -= dt;
+      if (z.wanderT <= 0) { z.wdir = rnd(0, 6.28); z.wanderT = rnd(2, 5); }
+      pos.x += Math.sin(z.wdir) * 0.5 * dt;
+      pos.z += Math.cos(z.wdir) * 0.5 * dt;
+      amt = 0.3;
+      z.g.rotation.y = angleLerp(z.g.rotation.y, z.wdir, 4 * dt);
+    }
+    resolve(pos, 0.35);
+    animateHuman(z, amt, dt, reach ? 'reach' : 'walk');
+  }
+  for (let i = zombies.length - 1; i >= 0; i--) if (zombies[i].gone) zombies.splice(i, 1);
+}
+function aliveZombies() { return zombies.filter((z) => !z.dead && !z.gone).length; }
+
+// ---------------------------------------------------------------- shooting
+function raySphere(o, d, c, r) {
+  const lx = c.x - o.x, ly = c.y - o.y, lz = c.z - o.z;
+  const tca = lx * d.x + ly * d.y + lz * d.z;
+  if (tca < 0) return null;
+  const d2 = lx * lx + ly * ly + lz * lz - tca * tca;
+  if (d2 > r * r) return null;
+  return tca - Math.sqrt(r * r - d2);
+}
+function raySlab(o, d, s) {
+  let tmin = -Infinity, tmax = Infinity;
+  const axes = [[o.x, d.x, s.x0, s.x1], [o.z, d.z, s.z0, s.z1]];
+  for (const [oo, dd, lo, hi] of axes) {
+    if (Math.abs(dd) < 1e-9) {
+      if (oo < lo || oo > hi) return null;
+    } else {
+      const t1 = (lo - oo) / dd, t2 = (hi - oo) / dd;
+      tmin = Math.max(tmin, Math.min(t1, t2));
+      tmax = Math.min(tmax, Math.max(t1, t2));
+    }
+  }
+  if (tmax >= tmin && tmax > 0) return tmin > 0 ? tmin : null;
+  return null;
+}
+const tmpC = new T.Vector3();
+function fire() {
+  if (state !== 'play' || paused || dlgActive || !S.alive || player.cool > 0 || S.reloading > 0) return;
+  if (S.ammo <= 0) {
+    player.cool = 0.4;
+    tone(900, 800, 0.05, 0.05, 'square');
+    toast('Click. Empty. Press R to reload.');
+    return;
+  }
+  S.ammo--;
+  player.cool = 0.3;
+  gunshot();
+  muzzle.intensity = 6;
+  muzzle.position.copy(camera.position).addScaledVector(player.aimDir, 0.8);
+  shakeT = 0.12;
+  // gunfire draws zombies in
+  for (const z of zombies) {
+    if (!z.dead && Math.hypot(z.g.position.x - player.pos.x, z.g.position.z - player.pos.z) < 40) z.aggro = true;
+  }
+  const spread = player.aiming ? 0.004 : 0.03;
+  const o = camera.position.clone();
+  const dir = player.aimDir.clone().add(new T.Vector3(rnd(-spread, spread), rnd(-spread, spread), rnd(-spread, spread))).normalize();
+
+  let wallT = 90;
+  for (const s of solids) {
+    const t = raySlab(o, dir, s);
+    if (t !== null && t < wallT) wallT = t;
+  }
+  let best = null, bestT = wallT;
+  for (const z of zombies) {
+    if (z.dead || z.gone) continue;
+    const base = z.g.position;
+    tmpC.set(base.x, 1.72, base.z);
+    const th = raySphere(o, dir, tmpC, 0.28);
+    if (th !== null && th < bestT) { best = { z, head: true }; bestT = th; }
+    tmpC.set(base.x, 1.0, base.z);
+    const tb = raySphere(o, dir, tmpC, 0.55);
+    if (tb !== null && tb < bestT) { best = { z, head: false }; bestT = tb; }
+  }
+  if (best) {
+    const z = best.z;
+    const dmg = best.head ? 80 : 30;
+    z.hp -= dmg;
+    z.stagger = 0.2;
+    z.aggro = true;
+    burst(o.x + dir.x * bestT, o.y + dir.y * bestT, o.z + dir.z * bestT, 0x7a0a08, 8, 2.5);
+    if (z.hp <= 0) {
+      z.dead = true;
+      z.deadT = 0;
+      S.kills++;
+      if (best.head) toast('Headshot!');
+    }
+  }
+}
+function reload() {
+  if (S.reloading > 0 || S.ammo >= 12 || S.reserve <= 0) return;
+  S.reloading = 1.2;
+  tone(400, 700, 0.15, 0.1, 'square');
+}
+
+// ---------------------------------------------------------------- player movement + camera
+function updatePlayer(dt) {
+  const fwdIn = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const strIn = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const yaw = player.yaw;
+  const f = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+  const r = { x: Math.cos(yaw), z: -Math.sin(yaw) };
+  let mx = f.x * fwdIn + r.x * strIn;
+  let mz = f.z * fwdIn + r.z * strIn;
+  const len = Math.hypot(mx, mz);
+  const moving = len > 0.01;
+  if (moving) { mx /= len; mz /= len; }
+  player.aiming = aimHeld;
+  const sprinting = moving && keys.ShiftLeft && !player.aiming && S.stamina > 3;
+  const speed = player.aiming ? 1.3 : sprinting ? 6.2 : 3.1;
+  if (moving) {
+    player.pos.x += mx * speed * dt;
+    player.pos.z += mz * speed * dt;
+  }
+  if (sprinting) S.stamina -= 26 * dt;
+  else S.stamina += (player.aiming ? 12 : 16) * dt;
+  S.stamina = clamp(S.stamina, 0, 100);
+
+  // jump / gravity
+  player.vy -= 22 * dt;
+  player.pos.y += player.vy * dt;
+  if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; }
+
+  resolve(player.pos, 0.38);
+  player.pos.x = clamp(player.pos.x, -185, 180);
+  player.pos.z = clamp(player.pos.z, -180, 180);
+
+  // model facing
+  let target = player.model.group.rotation.y;
+  if (player.aiming) target = yaw + PI;
+  else if (moving) target = Math.atan2(mx, mz);
+  player.model.group.rotation.y = angleLerp(player.model.group.rotation.y, target, 12 * dt);
+  player.model.group.position.copy(player.pos);
+
+  player.moving = lerp(player.moving, moving ? (sprinting ? 1 : 0.7) : 0, 10 * dt);
+  animateHuman(player.model, player.moving, dt, player.aiming ? 'aim' : 'walk');
+}
+function updateCamera(dt) {
+  const yaw = player.yaw;
+  const dist = player.aiming ? 2.1 : 3.7;
+  const sh = player.aiming ? 0.7 : 0.45;
+  const back = { x: Math.sin(yaw), z: Math.cos(yaw) };
+  const right = { x: Math.cos(yaw), z: -Math.sin(yaw) };
+  const p = player.pitch;
+  const tx = player.pos.x + right.x * sh;
+  const ty = player.pos.y + 1.5;
+  const tz = player.pos.z + right.z * sh;
+  const cx = tx + back.x * dist * Math.cos(p);
+  const cy = ty + dist * Math.sin(p);
+  const cz = tz + back.z * dist * Math.cos(p);
+  camera.position.set(cx, cy, cz);
+  if (shakeT > 0) {
+    shakeT = Math.max(0, shakeT - dt);
+    camera.position.x += rnd(-1, 1) * 0.08;
+    camera.position.y += rnd(-1, 1) * 0.06;
+  }
+  const dir = new T.Vector3(tx - cx, ty - cy, tz - cz).normalize();
+  player.aimDir.copy(dir);
+  player.aimPoint.set(tx, ty, tz).addScaledVector(dir, 25);
+  camera.lookAt(tx + dir.x * 40, ty + dir.y * 40, tz + dir.z * 40);
+  flashlight.position.copy(camera.position);
+  flashlight.target.position.copy(player.aimPoint);
+}
+
+// ---------------------------------------------------------------- game loop logic
+function updateGame(dt) {
+  if (!S.alive) return;
+  player.cool -= dt;
+  if (S.reloading > 0) {
+    S.reloading -= dt;
+    if (S.reloading <= 0) {
+      const take = Math.min(12 - S.ammo, S.reserve);
+      S.ammo += take;
+      S.reserve -= take;
+    }
+  }
+
+  if (queue.has('KeyE')) {
+    if (dlgActive) nextLine();
+    else useNearest();
+  }
+  if (queue.has('KeyQ') && !dlgActive) {
+    if (S.medkits > 0 && S.hp < 100) {
+      S.medkits--;
+      S.hp = Math.min(100, S.hp + 50);
+      toast('Used medkit: +50 health');
+    } else if (S.hp >= 100) toast('Health is already full.');
+    else toast('No medkits.');
+  }
+  if (queue.has('KeyF') && !dlgActive) {
+    if (S.food > 0 && S.hunger < 100) {
+      S.food--;
+      S.hunger = Math.min(100, S.hunger + 35);
+      S.hp = Math.min(100, S.hp + 5);
+      toast('Ate canned food: +35 hunger');
+    } else if (S.food <= 0) toast('No food.');
+  }
+  if (queue.has('KeyR') && !dlgActive) reload();
+  if (queue.has('Space') && !dlgActive && player.onGround) {
+    player.vy = 7.2;
+    player.onGround = false;
+  }
+  if (queue.has('fire')) fire();
+  queue.clear();
+
+  if (!dlgActive) {
+    updatePlayer(dt);
+  } else {
+    animateHuman(player.model, 0, dt, 'walk');
+  }
+  updateCamera(dt);
+
+  // hunger and starvation
+  S.hunger = Math.max(0, S.hunger - 0.22 * dt);
+  if (S.hunger <= 0) hurtPlayer(1.5 * dt);
+  dmgFlash = Math.max(0, dmgFlash - dt * 1.5);
+
+  if (!dlgActive) {
+    updateZombies(dt);
+    // respawn pressure
+    respawnT -= dt;
+    if (respawnT <= 0) {
+      respawnT = 20;
+      if (aliveZombies() < 24) {
+        for (let i = 0; i < 10; i++) {
+          const a = rnd(0, 2 * PI), R = rnd(40, 70);
+          const x = player.pos.x + Math.cos(a) * R, z = player.pos.z + Math.sin(a) * R;
+          if (Math.abs(x) < 185 && Math.abs(z) < 180 && !blocked(x, z, 1.2) && !inLab(x, z)) {
+            spawnZombie(x, z, false);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // zones (story triggers): fn returns true when it actually fired
+  if (!dlgActive) {
+    for (const zn of zones) {
+      if (zn.done) continue;
+      if (Math.hypot(zn.x - player.pos.x, zn.z - player.pos.z) < zn.r) {
+        const fired = zn.fn();
+        if (fired && zn.once) zn.done = true;
+        if (dlgActive) break;
+      }
+    }
+  }
+
+  // nearest interaction prompt
+  const near = nearestLabel();
+  const prompt = $('prompt');
+  if (near && !dlgActive) {
+    prompt.textContent = `[E] ${near.label()}`;
+    prompt.hidden = false;
+  } else {
+    prompt.hidden = true;
+  }
+}
+
+function die() {
+  if (!S.alive) return;
+  S.alive = false;
+  state = 'over';
+  $('hud').hidden = true;
+  $('over').hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+function win() {
+  if (state !== 'play') return;
+  state = 'win';
+  $('hud').hidden = true;
+  $('win-kills').textContent = S.kills;
+  $('win-surv').textContent = S.survivors;
+  $('win').hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+// ---------------------------------------------------------------- cutscene flow
+function startCut() {
+  state = 'cut';
+  world.visible = false;
+  cut.visible = true;
+  $('cut-ui').hidden = false;
+  cutT = 0;
+  buildCutEvents();
+  fade(false);
+}
+function endCut() {
+  if (state !== 'cut') return;
+  state = 'transition';
+  clearSub();
+  fade(true);
+  setTimeout(() => {
+    $('cut-ui').hidden = true;
+    $('title-card').classList.remove('show');
+    cut.visible = false;
+    startGameplay();
+    setTimeout(() => fade(false), 120);
+  }, 900);
+}
+function startGameplay() {
+  state = 'play';
+  world.visible = true;
+  $('hud').hidden = false;
+  player.pos.set(START.x, 0, START.z);
+  player.yaw = 0;
+  player.pitch = 0.28;
+  toast('Ashford Hollow, 2003. Find shelter.');
+  paused = true;
+  $('pause').hidden = false;
+}
+
+// ---------------------------------------------------------------- input
+window.addEventListener('keydown', (e) => {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (state === 'cut' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { endCut(); return; }
+  keys[e.code] = true;
+  if (e.repeat) return;
+  if (['KeyE', 'KeyQ', 'KeyF', 'KeyR', 'Space'].includes(e.code)) queue.add(e.code);
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+const canvas = $('game');
+canvas.addEventListener('mousedown', (e) => {
+  if (state !== 'play') return;
+  if (!locked) { canvas.requestPointerLock(); return; }
+  if (e.button === 0) queue.add('fire');
+  if (e.button === 2) aimHeld = true;
+});
+window.addEventListener('mouseup', (e) => { if (e.button === 2) aimHeld = false; });
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('mousemove', (e) => {
+  if (!locked || state !== 'play') return;
+  player.yaw -= e.movementX * 0.0025;
+  player.pitch = clamp(player.pitch + e.movementY * 0.0016, -0.15, 0.7);
+});
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  if (state !== 'play') return;
+  paused = !locked;
+  $('pause').hidden = locked;
+});
+$('pause').addEventListener('click', () => canvas.requestPointerLock());
+$('btn-start').addEventListener('click', () => {
+  ac();
+  $('title').hidden = true;
+  startCut();
+});
+$('skip-btn').addEventListener('click', () => endCut());
+$('btn-retry').addEventListener('click', () => location.reload());
+$('btn-again').addEventListener('click', () => location.reload());
+
+// ---------------------------------------------------------------- setup + loop
+buildTown();
+buildCutscene();
+setupInteractions();
+for (let i = 0; i < 22; i++) {
+  const p = freeSpot(false, 30);
+  if (p) spawnZombie(p.x, p.z, false);
+}
+// gas station horde
+for (const [x, z] of [[46, 47], [54, 44], [60, 46], [42, 52]]) spawnZombie(x, z, false);
+respawnT = 20;
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  flashlight.visible = state === 'play';
+  if (state === 'title') {
+    const a = now / 9000;
+    camera.position.set(Math.cos(a) * 42, 13, 40 + Math.sin(a) * 42);
+    camera.lookAt(0, 3, 20);
+  } else if (state === 'cut') {
+    updateCut(dt);
+  } else if (state === 'play') {
+    if (paused) queue.clear();
+    if (!paused) updateGame(dt);
+    else updateCamera(dt);
+    // keep the flashlight and pickups alive while paused
+    for (const p of pickups) p.g.position.y = p.base + Math.sin(now / 300 + p.base * 7) * 0.08;
+  }
+  if (state === 'play' || state === 'cut') updateParticles(dt);
+  if (state === 'play') {
+    // muzzle flash decay
+    muzzle.intensity = Math.max(0, muzzle.intensity - dt * 40);
+    // lamp flicker on one light
+    if (lampLights[1]) lampLights[1].intensity = 16 + (Math.random() > 0.97 ? -10 : 0);
+    updateHUD();
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
