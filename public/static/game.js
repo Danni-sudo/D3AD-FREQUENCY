@@ -564,9 +564,14 @@ function updateParticles(dt) {
 // ---------------------------------------------------------------- game state
 const S = {
   stage: 0, hasKey: false, hasFuse: false, survivors: 0, kills: 0,
-  ammo: 12, reserve: 24, hp: 100, hunger: 100, stamina: 100,
-  medkits: 1, food: 2, reloading: 0, alive: true
+  ammo: 0, reserve: 0, hp: 100, hunger: 100, stamina: 100,
+  medkits: 1, food: 2, reloading: 0, alive: true,
+  hasGun: false, hasBackpack: false
 };
+// backpack: 4 carry slots and 36 reserve rounds without it, 12 slots and 120 rounds with it
+const slotCap = () => (S.hasBackpack ? 12 : 4);
+const slotsUsed = () => S.medkits + S.food;
+const ammoCap = () => (S.hasBackpack ? 120 : 36);
 const P = START;
 const player = {
   pos: new T.Vector3(START.x, 0, START.z), vy: 0, onGround: true,
@@ -593,7 +598,8 @@ const interactables = [];
 const zones = [];
 
 player.model = makeHuman({ shirt: 0x3c4a3d, pants: 0x1d222a, skin: 0xc99c76, hair: 0x2a1d14, coat: false });
-mk(0.09, 0.12, 0.42, 0x161616, player.model.armR, 0, -0.66, 0.2);
+player.gunMesh = mk(0.09, 0.12, 0.42, 0x161616, player.model.armR, 0, -0.66, 0.2);
+player.gunMesh.visible = false;
 world.add(player.model.group);
 
 // ---------------------------------------------------------------- UI helpers
@@ -655,8 +661,12 @@ function updateHUD() {
   $('hp-fill').style.width = clamp(S.hp, 0, 100) + '%';
   $('hunger-fill').style.width = clamp(S.hunger, 0, 100) + '%';
   $('stam-fill').style.width = clamp(S.stamina, 0, 100) + '%';
-  $('ammo-clip').textContent = S.ammo;
-  $('ammo-res').textContent = S.reserve;
+  $('ammo-clip').textContent = S.hasGun ? S.ammo : '--';
+  $('ammo-res').textContent = S.hasGun ? S.reserve : 0;
+  $('ammo').style.opacity = S.hasGun ? '1' : '0.4';
+  $('inv-slots').textContent = `${slotsUsed()}/${slotCap()}`;
+  $('inv-gun').textContent = S.hasGun ? 'PISTOL' : 'NONE';
+  $('inv-bag').textContent = S.hasBackpack ? 'YES' : 'NO';
   $('inv-med').textContent = S.medkits;
   $('inv-food').textContent = S.food;
   $('inv-key').textContent = S.hasKey ? 'YES' : 'NO';
@@ -668,6 +678,7 @@ function updateHUD() {
   $('dialogue').hidden = !dlgActive;
   $('hud').classList.toggle('reloading', S.reloading > 0);
   $('fx-damage').style.opacity = clamp(dmgFlash + (S.hp < 35 ? 0.2 : 0), 0, 0.9);
+  drawMinimap();
 }
 
 // ---------------------------------------------------------------- interactions
@@ -686,6 +697,12 @@ function pickupVisual(x, z, type, y = 0.5) {
     mk(0.2, 0.08, 0.27, 0xc0201a, g, 0, 0, 0);
   } else if (type === 'food') {
     g.add(new T.Mesh(new T.CylinderGeometry(0.16, 0.16, 0.32, 8), M(0x3aa35a, { emissive: 0x0c3a18, emissiveIntensity: 0.6 })));
+  } else if (type === 'bag') {
+    mk(0.5, 0.6, 0.3, 0x3c5a2c, g, 0, 0, 0, { emissive: 0x3c5a2c, emissiveIntensity: 0.5 });
+    mk(0.3, 0.14, 0.06, 0x7a8a5a, g, 0, 0.15, 0.18);
+  } else if (type === 'gun') {
+    mk(0.5, 0.14, 0.2, 0x9aa3ad, g, 0, 0, 0, { emissive: 0x9aa3ad, emissiveIntensity: 0.4 });
+    mk(0.14, 0.26, 0.14, 0x2a2a2a, g, 0.12, -0.18, 0);
   } else {
     const col = { ammo: 0xd9b84a, key: 0x3b7bd8, fuse: 0xe07a2a }[type];
     mk(0.4, 0.2, 0.3, col, g, 0, 0, 0, { emissive: col, emissiveIntensity: 0.6 });
@@ -693,13 +710,14 @@ function pickupVisual(x, z, type, y = 0.5) {
   pickups.push({ g, base: y });
   return g;
 }
+// onGet may return false to leave the pickup on the ground (e.g. bag is full)
 function addPickup(x, z, type, label, onGet, y = 0.5) {
   const g = pickupVisual(x, z, type, y);
   const it = interact(x, z, () => label, () => {
+    if (onGet() === false) return;
     it.done = true;
     g.visible = false;
     pickSnd();
-    onGet();
   }, { range: 2 });
   return it;
 }
@@ -761,10 +779,22 @@ function setupInteractions() {
     }
   }, { range: 3 });
   void it; void doorIt;
+  // the first weapon and the first backpack both come from the crash site
+  addPickup(4, 44.5, 'gun', "Take Officer Hale's pistol", () => {
+    S.hasGun = true;
+    player.gunMesh.visible = true;
+    S.ammo = 12;
+    S.reserve = 24;
+    toast("Equipped: Officer Hale's pistol. Left click to shoot, hold right click to aim.");
+  }, 0.4);
+  addPickup(14, 46, 'bag', 'Take backpack', () => {
+    S.hasBackpack = true;
+    toast('Backpack equipped: 12 slots, 120 rounds. Press TAB to open.');
+  }, 0.4);
   // random ammo, medkits and food
-  for (let i = 0; i < 6; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'ammo', 'Take ammo', () => { S.reserve += 12; toast('+12 ammo'); }); }
-  for (let i = 0; i < 4; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'med', 'Take medkit', () => { S.medkits++; toast('Medkit acquired'); }); }
-  for (let i = 0; i < 5; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'food', 'Take canned food', () => { S.food++; toast('Canned food acquired'); }); }
+  for (let i = 0; i < 6; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'ammo', 'Take ammo', () => addAmmo(12)); }
+  for (let i = 0; i < 4; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'med', 'Take medkit', () => { if (!bagRoom()) return false; S.medkits++; toast('Medkit acquired'); }); }
+  for (let i = 0; i < 5; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'food', 'Take canned food', () => { if (!bagRoom()) return false; S.food++; toast('Canned food acquired'); }); }
 
   // zones
   // trigger just outside the church's south door (the wall itself is solid)
@@ -925,6 +955,11 @@ function raySlab(o, d, s) {
 const tmpC = new T.Vector3();
 function fire() {
   if (state !== 'play' || paused || dlgActive || !S.alive || player.cool > 0 || S.reloading > 0) return;
+  if (!S.hasGun) {
+    player.cool = 0.5;
+    toast('You have no weapon. Find one.');
+    return;
+  }
   if (S.ammo <= 0) {
     player.cool = 0.4;
     tone(900, 800, 0.05, 0.05, 'square');
@@ -977,7 +1012,7 @@ function fire() {
   }
 }
 function reload() {
-  if (S.reloading > 0 || S.ammo >= 12 || S.reserve <= 0) return;
+  if (!S.hasGun || S.reloading > 0 || S.ammo >= 12 || S.reserve <= 0) return;
   S.reloading = 1.2;
   tone(400, 700, 0.15, 0.1, 'square');
 }
@@ -1195,14 +1230,268 @@ function startGameplay() {
   player.yaw = 0;
   player.pitch = 0.28;
   toast('Ashford Hollow, 2003. Find shelter.');
-  paused = true;
-  $('pause').hidden = false;
+  refreshPause();
+}
+
+// ---------------------------------------------------------------- backpack, bag screen, world map
+let uiMode = null; // null | 'map' | 'bag'
+
+function refreshPause() {
+  if (state !== 'play') return;
+  paused = !locked || !!uiMode;
+  $('pause').hidden = locked || !!uiMode;
+}
+function openUI(mode) {
+  uiMode = mode;
+  $('worldmap').hidden = mode !== 'map';
+  $('bag').hidden = mode !== 'bag';
+  if (mode === 'bag') renderBag();
+  if (mode === 'map') renderFullMap();
+  if (document.pointerLockElement) document.exitPointerLock();
+  refreshPause();
+}
+function closeUI() {
+  if (!uiMode) return;
+  uiMode = null;
+  $('worldmap').hidden = true;
+  $('bag').hidden = true;
+  refreshPause();
+}
+function toggleUI(mode) {
+  if (uiMode === mode) closeUI();
+  else openUI(mode);
+}
+$('worldmap').addEventListener('click', closeUI);
+$('bag').addEventListener('click', closeUI);
+
+function addAmmo(n) {
+  const room = ammoCap() - S.reserve;
+  if (room <= 0) { toast('Ammo pouch is full.'); return false; }
+  const add = Math.min(n, room);
+  S.reserve += add;
+  toast(`+${add} ammo`);
+}
+function bagRoom() {
+  if (slotsUsed() < slotCap()) return true;
+  toast('Your bag is full. Use or eat something, or find a backpack.');
+  return false;
+}
+
+function renderBag() {
+  const cap = slotCap(), used = slotsUsed();
+  let slots = '';
+  for (let i = 0; i < cap; i++) slots += `<div class="slot${i < used ? ' on' : ''}"></div>`;
+  $('bag-slots').innerHTML = slots;
+  const row = (a, b) => `<div class="bag-row"><span>${a}</span><span>${b}</span></div>`;
+  $('bag-list').innerHTML =
+    row('Backpack', S.hasBackpack ? 'Equipped (12 slots, 120 rounds)' : 'Not found (4 slots, 36 rounds)') +
+    row(`Medkit x${S.medkits}`, '[Q] heals 50') +
+    row(`Canned food x${S.food}`, '[F] +35 hunger') +
+    row('Pistol', S.hasGun ? `${S.ammo} in clip / ${S.reserve} reserve` : 'None') +
+    row('Halvorsen keycard', S.hasKey ? 'Yes' : 'No') +
+    row('Generator fuse', S.hasFuse ? 'Yes' : 'No') +
+    row('Survivors with you', S.survivors);
+}
+
+// ---- world map data
+const WORLD_HALF = 190;
+// base layer: 2 canvas pixels per world unit, drawn once
+const baseCanvas = document.createElement('canvas');
+baseCanvas.width = baseCanvas.height = WORLD_HALF * 4;
+function baseX(x) { return (x + WORLD_HALF) * 2; }
+function baseZ(z) { return (z + WORLD_HALF) * 2; }
+function rectWorld(g, x0, x1, z0, z1, color) {
+  g.fillStyle = color;
+  g.fillRect(baseX(x0), baseZ(z0), (x1 - x0) * 2, (z1 - z0) * 2);
+}
+function drawBase() {
+  const g = baseCanvas.getContext('2d');
+  rectWorld(g, -WORLD_HALF, WORLD_HALF, -WORLD_HALF, WORLD_HALF, '#17231a');
+  // roads
+  rectWorld(g, -WORLD_HALF, WORLD_HALF, 33, 47, '#2a2d30');   // Main Street
+  rectWorld(g, -66, -54, -52, 40, '#2a2d30');                 // Church Lane
+  rectWorld(g, 94, 106, -52, 40, '#2a2d30');                  // Water Plant road
+  rectWorld(g, -WORLD_HALF, WORLD_HALF, -147, -133, '#2a2d30'); // Route 9
+  // Halvorsen compound
+  rectWorld(g, -135, -105, -132, -108, '#262b2f');
+  // buildings, walls, cars, trees
+  for (const s of solids) {
+    const w = s.x1 - s.x0, d = s.z1 - s.z0;
+    if (w < 1.2 && d < 1.2) {
+      g.fillStyle = '#12301a';
+      g.beginPath();
+      g.arc(baseX((s.x0 + s.x1) / 2), baseZ((s.z0 + s.z1) / 2), 3, 0, Math.PI * 2);
+      g.fill();
+    } else if (w > 5 && d > 5) {
+      rectWorld(g, s.x0, s.x1, s.z0, s.z1, '#5a4c3c');
+    } else {
+      rectWorld(g, s.x0, s.x1, s.z0, s.z1, '#3c434b');
+    }
+  }
+}
+// points of interest, shown on both maps; the objective matches by coordinates
+const POIS = [
+  { name: "Crash site (pistol, backpack)", x: 6, z: 42, color: '#c8c8c8' },
+  { name: "St. Brigid's Church (shelter)", x: OBJ.church.x, z: OBJ.church.z, color: '#e8e2d0' },
+  { name: "Sheriff's Office (keycard)", x: OBJ.sheriff.x, z: OBJ.sheriff.z, color: '#4a7ad8' },
+  { name: 'Water Plant (fuse)', x: OBJ.water.x, z: OBJ.water.z, color: '#5fd0d8' },
+  { name: 'Gas Station (Ray)', x: 56, z: 50, color: '#db5a3a' },
+  { name: 'Halvorsen Lab (Route 9)', x: OBJ.lab.x, z: OBJ.lab.z, color: '#7ad08a' },
+  { name: 'Evacuation bus', x: OBJ.evac.x, z: OBJ.evac.z, color: '#9fffb0' }
+];
+
+// ---- full world map (M)
+const mapCanvas = $('map-canvas');
+const MAP_PX = 900;
+const MAP_S = MAP_PX / (WORLD_HALF * 2);
+const toMapX = (x) => (x + WORLD_HALF) * MAP_S;
+const toMapZ = (z) => (z + WORLD_HALF) * MAP_S;
+function renderFullMap() {
+  const g = mapCanvas.getContext('2d');
+  const now = performance.now();
+  const obj = objective();
+  const tx = obj.target.x, tz = obj.target.z;
+  $('map-objective').textContent = `Objective: ${obj.text}`;
+  g.clearRect(0, 0, MAP_PX, MAP_PX);
+  g.drawImage(baseCanvas, 0, 0, MAP_PX, MAP_PX);
+  // grid every 50 units
+  g.strokeStyle = 'rgba(160,200,160,0.14)';
+  g.lineWidth = 1;
+  for (let v = -150; v <= 150; v += 50) {
+    g.beginPath(); g.moveTo(toMapX(v), 0); g.lineTo(toMapX(v), MAP_PX); g.stroke();
+    g.beginPath(); g.moveTo(0, toMapZ(v)); g.lineTo(MAP_PX, toMapZ(v)); g.stroke();
+  }
+  g.fillStyle = '#e0b040';
+  g.font = 'bold 22px monospace';
+  g.textAlign = 'center';
+  g.fillText('N', MAP_PX / 2, 26);
+  // suggested route from you to the objective
+  g.setLineDash([12, 9]);
+  g.strokeStyle = 'rgba(255,211,77,0.85)';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(toMapX(player.pos.x), toMapZ(player.pos.z));
+  g.lineTo(toMapX(tx), toMapZ(tz));
+  g.stroke();
+  g.setLineDash([]);
+  // points of interest
+  g.font = 'bold 15px monospace';
+  g.textAlign = 'left';
+  for (const p of POIS) {
+    const isObj = p.x === tx && p.z === tz;
+    const px = toMapX(p.x), pz = toMapZ(p.z);
+    g.fillStyle = p.color;
+    g.beginPath(); g.arc(px, pz, 8, 0, Math.PI * 2); g.fill();
+    if (isObj) {
+      g.strokeStyle = '#ffd34d';
+      g.lineWidth = 3;
+      g.beginPath(); g.arc(px, pz, 16 + 5 * Math.sin(now / 180), 0, Math.PI * 2); g.stroke();
+    }
+    g.fillStyle = isObj ? '#ffd34d' : '#eaf6ea';
+    g.shadowColor = '#000';
+    g.shadowBlur = 4;
+    g.fillText(p.name, px + 16, pz + 5);
+    g.shadowBlur = 0;
+  }
+  // zombies sensed nearby
+  g.fillStyle = '#ff3b2e';
+  for (const z of zombies) {
+    if (z.dead || z.gone) continue;
+    if (Math.hypot(z.g.position.x - player.pos.x, z.g.position.z - player.pos.z) > 45) continue;
+    g.beginPath(); g.arc(toMapX(z.g.position.x), toMapZ(z.g.position.z), 4, 0, Math.PI * 2); g.fill();
+  }
+  // you, drawn as an arrow in the direction you face
+  const px = toMapX(player.pos.x), pz = toMapZ(player.pos.z);
+  g.save();
+  g.translate(px, pz);
+  g.rotate(Math.atan2(-Math.cos(player.yaw), -Math.sin(player.yaw)) + Math.PI / 2);
+  g.beginPath();
+  g.moveTo(0, -14); g.lineTo(-9, 9); g.lineTo(9, 9); g.closePath();
+  g.fillStyle = '#ffffff';
+  g.strokeStyle = '#000';
+  g.lineWidth = 2;
+  g.fill(); g.stroke();
+  g.restore();
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 13px monospace';
+  g.fillText('YOU', px + 14, pz - 10);
+}
+
+// ---- minimap (always on, rotates with your facing)
+const miniCanvas = $('minimap');
+const MINI = 210;
+const MINI_PX_PER_UNIT = 1.9;
+function drawMinimap() {
+  const g = miniCanvas.getContext('2d');
+  const c = MINI / 2;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const a = -Math.PI / 2 - Math.atan2(fz, fx); // rotate so your facing points up
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const k = MINI_PX_PER_UNIT / 2; // base layer has 2 px per unit
+  g.clearRect(0, 0, MINI, MINI);
+  g.save();
+  g.beginPath();
+  g.arc(c, c, c - 2, 0, Math.PI * 2);
+  g.clip();
+  g.fillStyle = '#0a110c';
+  g.fillRect(0, 0, MINI, MINI);
+  g.translate(c, c);
+  g.rotate(a);
+  g.scale(k, k);
+  g.translate(-baseX(player.pos.x), -baseZ(player.pos.z));
+  g.drawImage(baseCanvas, 0, 0);
+  g.fillStyle = '#ff3b2e';
+  for (const z of zombies) {
+    if (z.dead || z.gone) continue;
+    if (Math.hypot(z.g.position.x - player.pos.x, z.g.position.z - player.pos.z) > 50) continue;
+    g.beginPath();
+    g.arc(baseX(z.g.position.x), baseZ(z.g.position.z), 4, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
+  // rim
+  g.strokeStyle = '#4d7a52';
+  g.lineWidth = 2;
+  g.beginPath(); g.arc(c, c, c - 2, 0, Math.PI * 2); g.stroke();
+  // objective: a diamond on the rim when it is off the minimap
+  const o = objective().target;
+  const dx = o.x - player.pos.x, dz = o.z - player.pos.z;
+  if (Math.hypot(dx, dz) > 0.1) {
+    let sx = (dx * ca - dz * sa) * MINI_PX_PER_UNIT;
+    let sy = (dx * sa + dz * ca) * MINI_PX_PER_UNIT;
+    const maxR = c - 14;
+    const len = Math.hypot(sx, sy);
+    if (len > maxR) { sx *= maxR / len; sy *= maxR / len; }
+    const ox = c + sx, oy = c + sy;
+    const s = 6 + Math.sin(performance.now() / 200);
+    g.fillStyle = '#ffd34d';
+    g.beginPath();
+    g.moveTo(ox, oy - s - 1); g.lineTo(ox + s, oy); g.lineTo(ox, oy + s + 1); g.lineTo(ox - s, oy);
+    g.closePath(); g.fill();
+  }
+  // north marker on the rim
+  g.fillStyle = '#e0b040';
+  g.font = 'bold 13px monospace';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('N', c + sa * (c - 12), c - ca * (c - 12));
+  g.textBaseline = 'alphabetic';
+  // you
+  g.fillStyle = '#ffffff';
+  g.beginPath();
+  g.moveTo(c, c - 9); g.lineTo(c - 6, c + 6); g.lineTo(c + 6, c + 6); g.closePath();
+  g.fill();
 }
 
 // ---------------------------------------------------------------- input
 window.addEventListener('keydown', (e) => {
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (state === 'cut' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { endCut(); return; }
+  if (state === 'play' && !e.repeat) {
+    if (e.code === 'KeyM') { toggleUI('map'); return; }
+    if (e.code === 'Tab') { toggleUI('bag'); return; }
+    if (e.code === 'Escape' && uiMode) { closeUI(); return; }
+  }
   keys[e.code] = true;
   if (e.repeat) return;
   if (['KeyE', 'KeyQ', 'KeyF', 'KeyR', 'Space'].includes(e.code)) queue.add(e.code);
@@ -1212,7 +1501,7 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 
 const canvas = $('game');
 canvas.addEventListener('mousedown', (e) => {
-  if (state !== 'play') return;
+  if (state !== 'play' || uiMode) return;
   if (!locked) { canvas.requestPointerLock(); return; }
   if (e.button === 0) queue.add('fire');
   if (e.button === 2) aimHeld = true;
@@ -1227,8 +1516,7 @@ window.addEventListener('mousemove', (e) => {
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (state !== 'play') return;
-  paused = !locked;
-  $('pause').hidden = locked;
+  refreshPause();
 });
 $('pause').addEventListener('click', () => canvas.requestPointerLock());
 $('btn-start').addEventListener('click', () => {
@@ -1250,6 +1538,7 @@ for (let i = 0; i < 22; i++) {
 }
 // gas station horde
 for (const [x, z] of [[46, 47], [54, 44], [60, 46], [42, 52]]) spawnZombie(x, z, false);
+drawBase();
 respawnT = 20;
 
 let last = performance.now();
@@ -1277,6 +1566,7 @@ function frame(now) {
     // lamp flicker on one light
     if (lampLights[1]) lampLights[1].intensity = 16 + (Math.random() > 0.97 ? -10 : 0);
     updateHUD();
+    if (uiMode === 'map') renderFullMap();
   }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

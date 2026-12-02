@@ -29,6 +29,7 @@
         <li><kbd>Right Click (hold)</kbd> Aim down sights</li>
         <li><kbd>E</kbd> Interact / pick up / advance dialogue</li>
         <li><kbd>Q</kbd> Heal with medkit &nbsp; <kbd>F</kbd> Eat canned food</li>
+        <li><kbd>M</kbd> World map &nbsp; <kbd>Tab</kbd> Backpack</li>
         <li><kbd>R</kbd> Reload &nbsp; <kbd>Esc</kbd> Pause</li>
       </ul>
     </div>
@@ -60,11 +61,16 @@
       <div class="bar"><label>STAMINA</label><div class="track"><div id="stam-fill"></div></div></div>
     </div>
     <div id="inventory">
-      Medkit x<span id="inv-med">0</span> &nbsp; Food x<span id="inv-food">0</span> &nbsp;
+      Bag <span id="inv-slots">0/4</span> &nbsp; Medkit x<span id="inv-med">0</span> &nbsp; Food x<span id="inv-food">0</span> &nbsp;
+      Pistol: <span id="inv-gun">NONE</span> &nbsp; Backpack: <span id="inv-bag">NO</span><br>
       Keycard: <span id="inv-key">NO</span> &nbsp; Fuse: <span id="inv-fuse">NO</span> &nbsp;
       Survivors: <span id="surv-n">0</span>
     </div>
     <div id="ammo"><span id="ammo-clip">12</span> <small>/ <span id="ammo-res">24</span></small></div>
+    <div id="minimap-wrap">
+      <canvas id="minimap" width="210" height="210"></canvas>
+      <div class="mini-hint">[M] WORLD MAP &nbsp; [TAB] BACKPACK</div>
+    </div>
     <div id="crosshair"></div>
     <div id="prompt" hidden></div>
     <div id="toasts"></div>
@@ -93,6 +99,23 @@
     <p>Zombies killed: <span id="win-kills">0</span> &nbsp; Survivors with you: <span id="win-surv">0</span></p>
     <p class="sub">The signal is still broadcasting. To be continued...</p>
     <button id="btn-again" type="button">PLAY AGAIN</button>
+  </section>
+
+  <!-- World map (M) -->
+  <section id="worldmap" class="screen" hidden>
+    <h2 class="game-title small">ASHFORD HOLLOW</h2>
+    <p id="map-objective"></p>
+    <canvas id="map-canvas" width="900" height="900"></canvas>
+    <p class="legend">Arrow: you (facing direction) &middot; Gold ring: current objective &middot; Dashed line: suggested route &middot; Red dots: zombies sensed nearby</p>
+    <p class="sub">Press M or click to close</p>
+  </section>
+
+  <!-- Backpack (TAB) -->
+  <section id="bag" class="screen" hidden>
+    <h2 class="game-title small">BACKPACK</h2>
+    <div id="bag-slots"></div>
+    <div id="bag-list"></div>
+    <p class="sub">Press TAB or click to close &middot; Q heals &middot; F eats</p>
   </section>
 
   <script type="module" src="/static/game.js"></script>
