@@ -105,12 +105,13 @@ function onRoad(x, z) {
     Math.abs(z + 140) < 9 || (Math.abs(x - 100) < 8 && z > -53 && z < 41);
 }
 function inLab(x, z) { return x > -140 && x < -100 && z > -140 && z < -100; }
+function inChurch(x, z) { return x > -67 && x < -53 && z > -73 && z < -51; }
 const START = { x: 6, z: 52 };
 function freeSpot(avoidRoads, minDistStart, margin = 1.6) {
   for (let i = 0; i < 80; i++) {
     const x = rnd(-170, 165), z = rnd(-165, 165);
     if (avoidRoads && onRoad(x, z)) continue;
-    if (inLab(x, z)) continue;
+    if (inLab(x, z) || inChurch(x, z)) continue;
     if (Math.hypot(x - START.x, z - START.z) < minDistStart) continue;
     if (blocked(x, z, margin)) continue;
     return { x, z };
@@ -299,6 +300,241 @@ function tree(x, z) {
   solids.push({ x0: x - 0.45, x1: x + 0.45, z0: z - 0.45, z1: z + 0.45 });
 }
 
+// ---------------------------------------------------------------- church + city builders
+let churchDoorSolid = null;
+let churchCutGroup = null, churchEli = null, churchCrawlC = null, churchWalkerC = null, churchCop = null;
+let churchOpened = false, churchT = 0, churchEvents = [];
+
+// St. Brigid's Church, hollow. withSolids=true for the real town, false for the cutscene copy.
+function buildChurch(parent, withSolids) {
+  const slab = (x, z, w, d, h, color, extra = {}) => {
+    const m = mk(w, h, d, color, parent, x, h / 2, z, extra);
+    if (!withSolids) return null;
+    const s = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, mesh: m };
+    solids.push(s);
+    return s;
+  };
+  const wallCol = 0xd8d2c4;
+  mk(14, 0.1, 22, 0x3a3228, parent, -60, 0.05, -62);     // floor
+  mk(15, 0.6, 23, 0x2a2a2e, parent, -60, 16.3, -62);     // roof
+  slab(-66.5, -62, 1, 22, 16, wallCol);                   // west wall
+  slab(-53.5, -62, 1, 22, 16, wallCol);                   // east wall
+  slab(-60, -72.5, 14, 1, 16, wallCol);                   // north wall behind the altar
+  slab(-64, -51.5, 6, 1, 16, wallCol);                    // south wall, west of the door
+  slab(-56, -51.5, 6, 1, 16, wallCol);                    // south wall, east of the door
+  mk(2, 12.5, 1, wallCol, parent, -60, 9.75, -51.5);     // lintel above the door (visual)
+  for (const z of [-58, -66]) {
+    mk(0.1, 4, 2, 0x7a9ae0, parent, -67.05, 9, z, { emissive: 0x3a5ab0, emissiveIntensity: 0.8 });
+    mk(0.1, 4, 2, 0x7a9ae0, parent, -52.95, 9, z, { emissive: 0x3a5ab0, emissiveIntensity: 0.8 });
+  }
+  for (const z of [-68, -64, -60, -56]) {
+    slab(-63.5, z, 3.5, 0.9, 1, 0x4a2e1a);
+    slab(-56.5, z, 3.5, 0.9, 1, 0x4a2e1a);
+  }
+  slab(-60, -70, 3, 1.4, 1.2, 0x8a7a5a);                  // altar
+  mk(3.1, 0.1, 1.5, 0xe8e0d0, parent, -60, 1.25, -70);    // altar cloth
+  mk(0.2, 1.6, 0.2, 0xc8b060, parent, -60, 2.0, -72.2);   // cross
+  mk(0.9, 0.2, 0.2, 0xc8b060, parent, -60, 2.3, -72.2);
+  mk(0.12, 0.5, 0.12, 0xf0e8d0, parent, -61.4, 1.6, -69.6, { emissive: 0xffb060, emissiveIntensity: 1 });
+  mk(0.12, 0.5, 0.12, 0xf0e8d0, parent, -58.6, 1.6, -69.6, { emissive: 0xffb060, emissiveIntensity: 1 });
+  mk(0.4, 0.02, 0.3, 0xe6dcb8, parent, -59.6, 1.32, -70.4); // torn note
+  const light = new T.PointLight(0xffc070, 18, 20, 1.6);
+  light.position.set(-60, 5, -63);
+  parent.add(light);
+  if (withSolids) churchDoorSolid = slab(-60, -51.5, 2, 1, 3.2, 0x3a2414); // the locked door
+  return churchDoorSolid;
+}
+
+// Cutscene copy of the church and its yard
+function buildChurchCut() {
+  const g = new T.Group();
+  g.visible = false;
+  scene.add(g);
+  mk(200, 0.1, 200, 0x17231a, g, -60, -0.06, -60);      // ground
+  mk(12, 0.04, 60, 0x1c1f22, g, -60, 0.02, -22);        // Church Lane
+  mk(16, 0.05, 6, 0x2b2e2d, g, -60, 0.03, -48.5);       // sidewalk
+  buildChurch(g, false);
+  lamp(-56, -46, false, g);
+  const outside = new T.PointLight(0xffa860, 30, 26, 1.6);
+  outside.position.set(-56, 6.4, -46);
+  g.add(outside);
+  churchEli = makeHuman({ shirt: 0x6a6a70, pants: 0x2a2d33, skin: 0xc99c76, hair: 0x1a1310 });
+  churchEli.group.position.set(-60, 0, -46);
+  g.add(churchEli.group);
+  churchCrawlC = makeZombie('crawler');
+  churchCrawlC.group.position.set(-63.5, 0, -64.5);
+  churchCrawlC.group.visible = false;
+  g.add(churchCrawlC.group);
+  churchWalkerC = makeZombie('walker');
+  churchWalkerC.group.position.set(-56.5, 0, -62);
+  churchWalkerC.group.visible = false;
+  g.add(churchWalkerC.group);
+  churchCop = makeZombie('cop');
+  churchCop.group.position.set(-60, 0, -68.6);
+  churchCop.group.visible = false;
+  g.add(churchCop.group);
+  churchCutGroup = g;
+}
+
+// ---------------------------------------------------------------- church door cutscene
+// camera keyframes: [time, camX, camY, camZ, lookX, lookY, lookZ]
+const CHURCH_KF = [
+  [0, -60, 1.7, -38, -60, 1.3, -60],
+  [3.5, -62, 1.6, -46, -60, 1.3, -62],
+  [7, -66, 1.7, -56, -60, 1.3, -70],
+  [9.5, -54, 1.5, -58, -62, 1.3, -66],
+  [13.5, -58, 1.6, -50, -62, 1.2, -66]
+];
+function churchCam(t) {
+  for (let i = 0; i < CHURCH_KF.length - 1; i++) {
+    const a = CHURCH_KF[i], b = CHURCH_KF[i + 1];
+    if (t <= b[0]) {
+      const k = smooth(clamp((t - a[0]) / (b[0] - a[0]), 0, 1));
+      return {
+        p: [lerp(a[1], b[1], k), lerp(a[2], b[2], k), lerp(a[3], b[3], k)],
+        l: [lerp(a[4], b[4], k), lerp(a[5], b[5], k), lerp(a[6], b[6], k)]
+      };
+    }
+  }
+  const e = CHURCH_KF[CHURCH_KF.length - 1];
+  return { p: [e[1], e[2], e[3]], l: [e[4], e[5], e[6]] };
+}
+function startChurchCut() {
+  state = 'churchcut';
+  if (document.pointerLockElement) document.exitPointerLock();
+  world.visible = false;
+  cut.visible = false;
+  churchCutGroup.visible = true;
+  churchT = 0;
+  churchEli.group.position.z = -46;
+  churchCrawlC.group.visible = false;
+  churchWalkerC.group.visible = false;
+  churchCop.group.visible = false;
+  $('cut-ui').hidden = false;
+  $('hud').hidden = true;
+  $('prompt').hidden = true;
+  clearSub();
+  fade(false);
+  churchEvents = [
+    { t: 0.2, fn: () => sub('Eli Carter', 'The door gives. Hello? Anybody in here?') },
+    { t: 4.3, fn: () => sub('Eli Carter', 'The pews are shoved over. There is blood on the hymnals.') },
+    { t: 7.2, fn: () => sub('Eli Carter', `Someone scratched into the altar cloth: 'Do not let it sing.'`) },
+    { t: 9.0, fn: () => { noise(0.5, 0.4, 1500); sub('Eli Carter', 'Something moved under that pew...'); } },
+    { t: 9.6, fn: () => { churchCrawlC.group.visible = true; tone(300, 900, 0.3, 0.3, 'square'); sub('Eli Carter', 'Oh God, it is FAST! Get back!'); } },
+    { t: 10.8, fn: () => { churchWalkerC.group.visible = true; churchCop.group.visible = true; sub('Eli Carter', `That one is wearing a deputy's uniform. They are all over the church!`); } },
+    { t: 12.3, fn: () => sub('Eli Carter', 'I have to shoot them. Now!') },
+    { t: 13.5, fn: () => endChurchCut() }
+  ];
+}
+function updateChurchCut(dt) {
+  churchT += dt;
+  const t = churchT;
+  for (const ev of churchEvents) {
+    if (!ev.done && t >= ev.t) { ev.done = true; ev.fn(); }
+  }
+  // Eli walks through the doorway, then stands still
+  const walk = clamp((t - 0.5) / 3.5, 0, 1);
+  churchEli.group.position.z = lerp(-46, -56, walk);
+  animateHuman(churchEli, walk < 1 && t > 0.5 ? 0.8 : 0, dt, 'walk');
+  for (const z of [churchCrawlC, churchWalkerC, churchCop]) {
+    if (z.group.visible) animateHuman(z, 0, dt, 'reach');
+  }
+  const cam = churchCam(t);
+  camera.position.set(cam.p[0], cam.p[1], cam.p[2]);
+  if (t > 9.5 && t < 10.8) {
+    camera.position.x += rnd(-1, 1) * 0.06;
+    camera.position.y += rnd(-1, 1) * 0.05;
+  }
+  camera.lookAt(cam.l[0], cam.l[1], cam.l[2]);
+}
+function skipCut() {
+  if (state === 'cut') endCut();
+  else if (state === 'churchcut') endChurchCut();
+}
+// the cutscene ends and the church zombies are released into the room
+function endChurchCut() {
+  if (state !== 'churchcut') return;
+  state = 'transition';
+  clearSub();
+  fade(true);
+  setTimeout(() => {
+    churchCutGroup.visible = false;
+    $('cut-ui').hidden = true;
+    world.visible = true;
+    player.pos.set(-60, 0, -54);
+    player.yaw = 0;
+    player.pitch = 0.28;
+    spawnZombie(-60.5, -64.5, true, 'crawler');
+    spawnZombie(-59.5, -62, true, 'walker');
+    spawnZombie(-60, -68.6, true, 'cop');
+    spawnZombie(-63.5, -57, true, 'walker');
+    state = 'play';
+    $('hud').hidden = false;
+    if (S.stage === 0) S.stage = 1;
+    toast('Clear the church. Left click shoots, right click aims.');
+    setTimeout(() => fade(false), 120);
+    refreshPause();
+  }, 900);
+}
+
+// a storefront: solid block, glass front, awning and a lit sign
+function storefront(x, z, w, d, h, color, sign, dir) {
+  wall(x, z, w, d, h, color);
+  mk(w + 0.6, 0.35, d + 0.6, 0x2a211c, world, x, h + 0.18, z);
+  const fz = z + dir * (d / 2);
+  mk(w * 0.8, 1.6, 0.1, 0x18242e, world, x, 1.2, fz + dir * 0.05, { emissive: 0x0a1822, emissiveIntensity: 0.4 });
+  mk(w * 0.9, 0.12, 1.3, 0x3a1e18, world, x, 2.3, fz + dir * 0.65);
+  mk(w * 0.7, 0.8, 0.15, sign, world, x, h * 0.8, fz + dir * 0.08, { emissive: sign, emissiveIntensity: 0.9 });
+  if (w >= 10) {
+    for (let i = -1; i <= 1; i++) {
+      const lit = Math.random() < 0.4;
+      mk(1.1, 1.2, 0.08, 0x0d141a, world, x + i * (w / 3), h * 0.5, fz + dir * 0.05,
+        { emissive: lit ? 0xffb35a : 0x000000, emissiveIntensity: lit ? 0.9 : 0 });
+    }
+  }
+}
+
+// downtown blocks on both sides of Main Street, plus street details
+function buildCity() {
+  const north = [
+    [-100, 18, 14, 9, 7, 0x5c6670, 0x2a7ad0], [-80, 18, 14, 9, 8, 0x7a6a58, 0xe0a020],
+    [-30, 18, 14, 9, 7, 0x5a5448, 0x3ab070], [-10, 18, 14, 9, 8, 0x6a6258, 0x9a3ad0],
+    [10, 18, 14, 9, 7, 0x655a4c, 0xd04040], [30, 18, 14, 9, 8, 0x5f6268, 0x40b0d0],
+    [50, 18, 14, 9, 7, 0x6e5f50, 0xe05a9a], [70, 18, 14, 9, 8, 0x5a5f5e, 0xc8c040]
+  ];
+  for (const [x, z, w, d, h, c, s] of north) storefront(x, z, w, d, h, c, s, 1);
+  const south = [
+    [-120, 62, 14, 10, 7, 0x5a5448, 0x7a3ad0], [-100, 62, 14, 10, 8, 0x6a5c4a, 0x3a9ad0],
+    [-80, 62, 12, 10, 7, 0x4f5a5e, 0xd06020], [0, 62, 14, 10, 7, 0x6a6050, 0x30a050],
+    [30, 62, 12, 10, 7, 0x5e5a50, 0xf0e070], [86, 62, 12, 10, 7, 0x4a5058, 0xe04040]
+  ];
+  for (const [x, z, w, d, h, c, s] of south) storefront(x, z, w, d, h, c, s, -1);
+  // traffic signals at the Main Street corners
+  for (const [x, z] of [[-67, 31.5], [-53, 48.5], [93, 31.5], [107, 48.5]]) {
+    wall(x, z, 0.4, 0.4, 5, 0x222426);
+    mk(0.9, 1.4, 0.5, 0x151515, world, x, 5.6, z);
+    mk(0.3, 0.3, 0.1, 0xff3030, world, x, 5.9, z + 0.3, { emissive: 0xff2020, emissiveIntensity: 1.2 });
+  }
+  // zebra crossings across Church Lane and the Water Plant road
+  for (const cx of [-60, 100]) {
+    for (let i = 0; i < 7; i++) mk(11, 0.03, 0.7, 0xb8b8b8, world, cx, 0.05, 34.5 + i * 1.7);
+  }
+  // bus stop and bench on the north sidewalk
+  wall(-40, 30.8, 3.2, 1.2, 2.4, 0x6f8c9c);
+  mk(3.6, 0.2, 1.8, 0x2a3440, world, -40, 2.55, 30.8);
+  wall(-34, 30.4, 1.6, 0.5, 0.6, 0x6a4a2a);
+  // dumpsters and bins
+  for (const [x, z] of [[-95, 25.5], [-40, 25.5], [20, 26], [45, 26], [-125, 28], [-55, 53.5]]) wall(x, z, 2.2, 1.2, 1.3, 0x2f5a3a);
+  for (const [x, z] of [[-70, 25], [12, 24.5], [-150, 25]]) wall(x, z, 0.6, 0.6, 1.1, 0x3a3a40);
+  // abandoned cars blocking the streets
+  parkedCar(-40, 40, 0, 0x7a6a20);
+  parkedCar(30, 36, 0, 0x5a6a7a);
+  parkedCar(125, 40, PI / 2, 0x4a3a2a);
+  parkedCar(-140, 38, 0, 0x6a2a2a);
+  // street lamps for the new blocks
+  for (const [x, z, lit] of [[-110, 27, true], [-74, 27, false], [-20, 27, true], [20, 27, true], [60, 27, false], [110, 27, true], [-120, 53, false], [-8, 53, true], [62, 53, false]]) lamp(x, z, lit);
+}
+
 // ---------------------------------------------------------------- build the town
 function buildTown() {
   // ground
@@ -313,8 +549,8 @@ function buildTown() {
   mk(420, 0.04, 6, 0x2b2e2d, world, 0, 0.03, 53.5);
   mk(420, 0.04, 6, 0x2b2e2d, world, 0, 0.03, 26.5);
 
-  // church: St. Brigid
-  wall(-60, -62, 14, 22, 16, 0xd8d2c4);
+  // church: St. Brigid (hollow, entered through the south door)
+  churchDoorSolid = buildChurch(world, true);
   mk(4, 9, 4, 0xd8d2c4, world, -60, 20.5, -62);
   const spire = new T.Mesh(new T.ConeGeometry(2.6, 4, 4), M(0x5a5f66));
   spire.position.set(-60, 25, -62);
@@ -349,13 +585,14 @@ function buildTown() {
 
   // houses
   const houses = [
-    [-130, 15, 14, 12, 7, 0x6b5c4c], [-105, 70, 12, 10, 6, 0x5c6b5a], [-150, 55, 12, 12, 8, 0x7a6a5a],
+    [-130, 15, 14, 12, 7, 0x6b5c4c], [-150, 55, 12, 12, 8, 0x7a6a5a],
     [-175, -10, 14, 12, 7, 0x6a5a4a], [-150, -40, 12, 10, 6, 0x5b5f6a], [-20, -20, 12, 12, 7, 0x6b5c4c],
     [15, -25, 12, 14, 7, 0x7a6e5e], [25, -95, 14, 12, 7, 0x5a6a5a], [-25, -100, 12, 12, 8, 0x6b5c4c],
     [150, 30, 14, 12, 7, 0x6a5a4a], [165, -40, 12, 14, 7, 0x5a6070], [140, -75, 14, 12, 6, 0x735f4c],
-    [-175, -95, 12, 12, 7, 0x6a5a4a], [-80, -110, 12, 10, 6, 0x5f5a4a], [-90, 15, 10, 10, 6, 0x6a6a5a]
+    [-175, -95, 12, 12, 7, 0x6a5a4a], [-80, -110, 12, 10, 6, 0x5f5a4a]
   ];
   for (const h of houses) house(...h);
+  buildCity();
 
   // street lamps along Main St and Route 9
   const lampPos = [[-90, 33, true], [-30, 33, true], [30, 33, true], [90, 33, true],
@@ -566,11 +803,17 @@ const S = {
   stage: 0, hasKey: false, hasFuse: false, survivors: 0, kills: 0,
   ammo: 0, reserve: 0, hp: 100, hunger: 100, stamina: 100,
   medkits: 1, food: 2, reloading: 0, alive: true,
-  hasGun: false, hasBackpack: false
+  hasGun: false, hasBackpack: false,
+  weapon: null, hasShotgun: false, sgClip: 0, shells: 0
 };
-// backpack: 4 carry slots and 36 reserve rounds without it, 12 slots and 120 rounds with it
-const slotCap = () => (S.hasBackpack ? 12 : 4);
-const slotsUsed = () => S.medkits + S.food;
+const SHELLS_CAP = 24;
+// the deputy's backpack: 10 inventory slots and 120 rounds; without it 4 slots and 36 rounds
+const slotCap = () => (S.hasBackpack ? 10 : 4);
+const slotsUsed = () => S.medkits + S.food + (S.hasShotgun ? 1 : 0);
+const WEAPONS = {
+  pistol: { name: 'PISTOL', clip: 'ammo', res: 'reserve', clipMax: 12, cool: 0.3, pellets: 1, spread: 0.03, aimSpread: 0.004, body: 30, head: 80, reloadT: 1.2 },
+  shotgun: { name: 'SHOTGUN', clip: 'sgClip', res: 'shells', clipMax: 6, cool: 0.9, pellets: 8, spread: 0.09, aimSpread: 0.045, body: 22, head: 60, reloadT: 1.8 }
+};
 const ammoCap = () => (S.hasBackpack ? 120 : 36);
 const P = START;
 const player = {
@@ -600,6 +843,8 @@ const zones = [];
 player.model = makeHuman({ shirt: 0x3c4a3d, pants: 0x1d222a, skin: 0xc99c76, hair: 0x2a1d14, coat: false });
 player.gunMesh = mk(0.09, 0.12, 0.42, 0x161616, player.model.armR, 0, -0.66, 0.2);
 player.gunMesh.visible = false;
+player.shotMesh = mk(0.12, 0.14, 0.9, 0x3a2a1a, player.model.armR, 0, -0.66, 0.3);
+player.shotMesh.visible = false;
 world.add(player.model.group);
 
 // ---------------------------------------------------------------- UI helpers
@@ -661,11 +906,13 @@ function updateHUD() {
   $('hp-fill').style.width = clamp(S.hp, 0, 100) + '%';
   $('hunger-fill').style.width = clamp(S.hunger, 0, 100) + '%';
   $('stam-fill').style.width = clamp(S.stamina, 0, 100) + '%';
-  $('ammo-clip').textContent = S.hasGun ? S.ammo : '--';
-  $('ammo-res').textContent = S.hasGun ? S.reserve : 0;
-  $('ammo').style.opacity = S.hasGun ? '1' : '0.4';
+  const wp = WEAPONS[S.weapon];
+  $('wpn-name').textContent = wp ? wp.name : 'NO WEAPON';
+  $('ammo-clip').textContent = wp ? S[wp.clip] : '--';
+  $('ammo-res').textContent = wp ? S[wp.res] : 0;
+  $('ammo').style.opacity = wp ? '1' : '0.4';
   $('inv-slots').textContent = `${slotsUsed()}/${slotCap()}`;
-  $('inv-gun').textContent = S.hasGun ? 'PISTOL' : 'NONE';
+  $('inv-gun').textContent = wp ? wp.name : 'NONE';
   $('inv-bag').textContent = S.hasBackpack ? 'YES' : 'NO';
   $('inv-med').textContent = S.medkits;
   $('inv-food').textContent = S.food;
@@ -704,7 +951,7 @@ function pickupVisual(x, z, type, y = 0.5) {
     mk(0.5, 0.14, 0.2, 0x9aa3ad, g, 0, 0, 0, { emissive: 0x9aa3ad, emissiveIntensity: 0.4 });
     mk(0.14, 0.26, 0.14, 0x2a2a2a, g, 0.12, -0.18, 0);
   } else {
-    const col = { ammo: 0xd9b84a, key: 0x3b7bd8, fuse: 0xe07a2a }[type];
+    const col = { ammo: 0xd9b84a, shells: 0xb8323a, key: 0x3b7bd8, fuse: 0xe07a2a }[type];
     mk(0.4, 0.2, 0.3, col, g, 0, 0, 0, { emissive: col, emissiveIntensity: 0.6 });
   }
   pickups.push({ g, base: y });
@@ -755,7 +1002,7 @@ function setupInteractions() {
   interact(56, 50, () => 'Talk to Ray Dunn', () => {
     it.done = true;
     say([
-      ['Ray Dunn', "Hey! Over here, behind the pumps! Those things came up out of the storm drain. You're Eli, right? Marisol's been talking about you."],
+      ['Ray Dunn', "Hey! Over here, behind the pumps! Those things came up out of the storm drain. You're Eli, right?"],
       ['Eli Carter', "Let's get you out of here. Take this medkit."],
       ['Ray Dunn', "Truck's out of gas. I'll follow you to the church. Go, go!"]
     ], () => { S.medkits++; S.reserve += 12; addSurvivor('Ray Dunn'); });
@@ -782,53 +1029,35 @@ function setupInteractions() {
   // the first weapon and the first backpack both come from the crash site
   addPickup(4, 44.5, 'gun', "Take Officer Hale's pistol", () => {
     S.hasGun = true;
-    player.gunMesh.visible = true;
     S.ammo = 12;
     S.reserve = 24;
-    toast("Equipped: Officer Hale's pistol. Left click to shoot, hold right click to aim.");
+    switchWeapon('pistol');
+    toast('Left click to shoot, hold right click to aim.');
   }, 0.4);
-  addPickup(14, 46, 'bag', 'Take backpack', () => {
-    S.hasBackpack = true;
-    toast('Backpack equipped: 12 slots, 120 rounds. Press TAB to open.');
-  }, 0.4);
-  // random ammo, medkits and food
+  // random ammo, shells, medkits and food
+  for (let i = 0; i < 4; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'shells', 'Take shotgun shells', () => addShells(6)); }
   for (let i = 0; i < 6; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'ammo', 'Take ammo', () => addAmmo(12)); }
   for (let i = 0; i < 4; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'med', 'Take medkit', () => { if (!bagRoom()) return false; S.medkits++; toast('Medkit acquired'); }); }
   for (let i = 0; i < 5; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'food', 'Take canned food', () => { if (!bagRoom()) return false; S.food++; toast('Canned food acquired'); }); }
 
   // zones
   // trigger just outside the church's south door (the wall itself is solid)
-  zones.push({ x: -60, z: -46, r: 4, once: true, fn: churchScene });
+  // the church door: Eli forces it and the scene plays out inside
+  const churchDoorIt = interact(-60, -49.5, () => 'Force the church door open', () => {
+    if (churchOpened) return;
+    churchOpened = true;
+    churchDoorIt.done = true;
+    const idx = solids.indexOf(churchDoorSolid);
+    if (idx >= 0) solids.splice(idx, 1);
+    churchDoorSolid.mesh.visible = false;
+    tone(120, 60, 0.4, 0.5, 'square');
+    noise(0.3, 0.6, 1200);
+    startChurchCut();
+  }, { range: 3 });
   zones.push({ x: -120, z: -122, r: 4, once: true, fn: labScene });
   zones.push({ x: OBJ.evac.x, z: OBJ.evac.z, r: 6, once: false, fn: evacZone });
-  // Marisol can be talked to again for a reminder of what is missing
-  interact(-60, -46, () => 'Talk to Marisol', () => {
-    if (S.stage === 0) return;
-    if (S.stage === 1) {
-      const need = [!S.hasKey && 'the keycard', !S.hasFuse && 'the generator fuse'].filter(Boolean).join(' and ');
-      toast(`Marisol: "Still need ${need}."`);
-    } else {
-      toast('Marisol: "Go to the Halvorsen lab on Route 9. Don\'t stop."');
-    }
-  }, { range: 3 });
 }
 
-function churchScene() {
-  if (S.stage !== 0) return false;
-  S.stage = 1;
-  say([
-    ['Marisol Vega', 'Get in, get in! Shut the door!'],
-    ['Marisol Vega', "I'm a nurse from Ashford General. Tomas didn't make it past the bridge. Are you bitten?"],
-    ['Eli Carter', "No. I'm Eli. I was in the back of a cruiser until about ten minutes ago."],
-    ['Marisol Vega', "Then you're the only one this week who's told the truth. Halvorsen, the lab out on Route 9, that's where this started. The sheriff's office has a keycard in the evidence crate. The water plant has the generator fuse. Get both and the lab door opens."],
-    ['Eli Carter', 'And you?'],
-    ['Marisol Vega', "I'm locking this church down. Come back when you have them. Other survivors will need a place like this."]
-  ], () => {
-    addSurvivor('Marisol Vega');
-    if (S.hasKey && S.hasFuse) S.stage = 2;
-  });
-  return true;
-}
 function labScene() {
   if (S.stage !== 2 || !labOpen) return false;
   S.stage = 3;
@@ -843,6 +1072,17 @@ function labScene() {
   ], () => addSurvivor('Dr. Anna Kwon'));
   return true;
 }
+// the deputy's backpack, dropped where the cop zombie fell
+function dropCopBag(z) {
+  addPickup(z.g.position.x, z.g.position.z, 'bag', `Take the deputy's backpack`, () => {
+    S.hasBackpack = true;
+    S.hasShotgun = true;
+    S.sgClip = 6;
+    S.shells = 12;
+    toast('Deputy backpack found: 10 slots, a shotgun and 12 shells.');
+    switchWeapon('shotgun');
+  }, 0.4);
+}
 function evacZone() {
   if (S.stage < 3) {
     if (!evacHinted) {
@@ -856,14 +1096,38 @@ function evacZone() {
 }
 
 // ---------------------------------------------------------------- zombies
-function spawnZombie(x, z, aggro = false) {
-  const h = makeHuman({ zombie: true, skin: 0x6d8a57, shirt: 0x4a3a2c, pants: 0x222a33, hair: 0x15110d });
+// zombie kinds: walker (shambler), crawler (fast, low, 40 hp), cop (walker carrying the deputy's backpack)
+function makeZombie(kind) {
+  if (kind === 'crawler') {
+    const c = makeHuman({ zombie: true, skin: 0x7d8f5e, shirt: 0x3a2e28, pants: 0x1b1f25, hair: 0x101010 });
+    c.body.rotation.x = 1.2;            // hunched forward, running low
+    c.group.scale.set(1.15, 0.9, 1.15);
+    c.kind = kind;
+    return c;
+  }
+  const cop = kind === 'cop';
+  const h = makeHuman(cop
+    ? { zombie: true, skin: 0x6d8a57, shirt: 0x1d2a44, pants: 0x1b1f28, hair: 0x15110d }
+    : { zombie: true, skin: 0x6d8a57, shirt: 0x4a3a2c, pants: 0x222a33, hair: 0x15110d });
+  if (cop) {
+    mk(0.38, 0.1, 0.38, 0x111418, h.head, 0, 0.27, 0.02);            // police cap
+    mk(0.1, 0.1, 0.02, 0xd9b84a, h.body, 0.14, 1.36, 0.16);          // badge
+    h.pack = mk(0.5, 0.62, 0.26, 0x3c5a2c, h.body, 0, 1.22, -0.24);  // backpack
+  }
+  h.kind = kind;
+  return h;
+}
+function spawnZombie(x, z, aggro = false, kind = 'walker') {
+  const h = makeZombie(kind);
   h.group.position.set(x, 0, z);
   world.add(h.group);
+  const crawl = kind === 'crawler';
   zombies.push({
-    ...h, g: h.group, hp: 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
-    speed: rnd(1.1, 1.7), wanderT: rnd(0, 3), wdir: rnd(0, 6.28)
+    ...h, g: h.group, hp: crawl ? 40 : 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
+    speed: crawl ? rnd(2.6, 3.0) : rnd(1.1, 1.7), dmg: crawl ? 8 : 6, wanderT: rnd(0, 3), wdir: rnd(0, 6.28),
+    loot: kind === 'cop'
   });
+  return zombies[zombies.length - 1];
 }
 function hurtPlayer(dmg) {
   if (!S.alive) return;
@@ -909,7 +1173,7 @@ function updateZombies(dt) {
         z.g.rotation.y = angleLerp(z.g.rotation.y, Math.atan2(dx, dz), 10 * dt);
         if (z.cool <= 0) {
           z.cool = 1.2;
-          hurtPlayer(6);
+          hurtPlayer(z.dmg);
         }
       }
       if (d < 25 && Math.random() < dt * 0.08) groan();
@@ -953,33 +1217,8 @@ function raySlab(o, d, s) {
   return null;
 }
 const tmpC = new T.Vector3();
-function fire() {
-  if (state !== 'play' || paused || dlgActive || !S.alive || player.cool > 0 || S.reloading > 0) return;
-  if (!S.hasGun) {
-    player.cool = 0.5;
-    toast('You have no weapon. Find one.');
-    return;
-  }
-  if (S.ammo <= 0) {
-    player.cool = 0.4;
-    tone(900, 800, 0.05, 0.05, 'square');
-    toast('Click. Empty. Press R to reload.');
-    return;
-  }
-  S.ammo--;
-  player.cool = 0.3;
-  gunshot();
-  muzzle.intensity = 6;
-  muzzle.position.copy(camera.position).addScaledVector(player.aimDir, 0.8);
-  shakeT = 0.12;
-  // gunfire draws zombies in
-  for (const z of zombies) {
-    if (!z.dead && Math.hypot(z.g.position.x - player.pos.x, z.g.position.z - player.pos.z) < 40) z.aggro = true;
-  }
-  const spread = player.aiming ? 0.004 : 0.03;
-  const o = camera.position.clone();
-  const dir = player.aimDir.clone().add(new T.Vector3(rnd(-spread, spread), rnd(-spread, spread), rnd(-spread, spread))).normalize();
-
+// one ray: walls block it, otherwise the nearest zombie takes damage (head shots use the head sphere)
+function shootRay(o, dir, bodyDmg, headDmg) {
   let wallT = 90;
   for (const s of solids) {
     const t = raySlab(o, dir, s);
@@ -996,25 +1235,66 @@ function fire() {
     const tb = raySphere(o, dir, tmpC, 0.55);
     if (tb !== null && tb < bestT) { best = { z, head: false }; bestT = tb; }
   }
-  if (best) {
-    const z = best.z;
-    const dmg = best.head ? 80 : 30;
-    z.hp -= dmg;
-    z.stagger = 0.2;
-    z.aggro = true;
-    burst(o.x + dir.x * bestT, o.y + dir.y * bestT, o.z + dir.z * bestT, 0x7a0a08, 8, 2.5);
-    if (z.hp <= 0) {
-      z.dead = true;
-      z.deadT = 0;
-      S.kills++;
-      if (best.head) toast('Headshot!');
-    }
+  if (!best) return;
+  const z = best.z;
+  z.hp -= best.head ? headDmg : bodyDmg;
+  z.stagger = 0.2;
+  z.aggro = true;
+  burst(o.x + dir.x * bestT, o.y + dir.y * bestT, o.z + dir.z * bestT, 0x7a0a08, 8, 2.5);
+  if (z.hp <= 0 && !z.dead) {
+    z.dead = true;
+    z.deadT = 0;
+    S.kills++;
+    if (best.head) toast('Headshot!');
+    if (z.loot) dropCopBag(z);
+  }
+}
+function fire() {
+  if (state !== 'play' || paused || dlgActive || !S.alive || player.cool > 0 || S.reloading > 0) return;
+  const w = WEAPONS[S.weapon];
+  if (!w) {
+    player.cool = 0.5;
+    toast('You have no weapon. Find one.');
+    return;
+  }
+  if (S[w.clip] <= 0) {
+    player.cool = 0.4;
+    tone(900, 800, 0.05, 0.05, 'square');
+    toast('Click. Empty. Press R to reload.');
+    return;
+  }
+  S[w.clip]--;
+  player.cool = w.cool;
+  if (w.pellets > 1) noise(0.4, 1.0, 2200);
+  else gunshot();
+  muzzle.intensity = 6;
+  muzzle.position.copy(camera.position).addScaledVector(player.aimDir, 0.8);
+  shakeT = w.pellets > 1 ? 0.25 : 0.12;
+  // gunfire draws zombies in
+  for (const z of zombies) {
+    if (!z.dead && Math.hypot(z.g.position.x - player.pos.x, z.g.position.z - player.pos.z) < 40) z.aggro = true;
+  }
+  const o = camera.position.clone();
+  const spread = player.aiming ? w.aimSpread : w.spread;
+  for (let i = 0; i < w.pellets; i++) {
+    const dir = player.aimDir.clone().add(new T.Vector3(rnd(-spread, spread), rnd(-spread, spread), rnd(-spread, spread))).normalize();
+    shootRay(o, dir, w.body, w.head);
   }
 }
 function reload() {
-  if (!S.hasGun || S.reloading > 0 || S.ammo >= 12 || S.reserve <= 0) return;
-  S.reloading = 1.2;
+  const w = WEAPONS[S.weapon];
+  if (!w || S.reloading > 0 || S[w.clip] >= w.clipMax || S[w.res] <= 0) return;
+  S.reloading = w.reloadT;
   tone(400, 700, 0.15, 0.1, 'square');
+}
+function switchWeapon(name) {
+  if (name === 'pistol' && !S.hasGun) { toast('You have no pistol yet.'); return; }
+  if (name === 'shotgun' && !S.hasShotgun) { toast('You have no shotgun yet.'); return; }
+  if (S.weapon !== name) S.reloading = 0;
+  S.weapon = name;
+  player.gunMesh.visible = name === 'pistol';
+  player.shotMesh.visible = name === 'shotgun';
+  toast(`Equipped: ${WEAPONS[name].name}`);
 }
 
 // ---------------------------------------------------------------- player movement + camera
@@ -1092,10 +1372,11 @@ function updateGame(dt) {
   player.cool -= dt;
   if (S.reloading > 0) {
     S.reloading -= dt;
-    if (S.reloading <= 0) {
-      const take = Math.min(12 - S.ammo, S.reserve);
-      S.ammo += take;
-      S.reserve -= take;
+    const wp = WEAPONS[S.weapon];
+    if (S.reloading <= 0 && wp) {
+      const take = Math.min(wp.clipMax - S[wp.clip], S[wp.res]);
+      S[wp.clip] += take;
+      S[wp.res] -= take;
     }
   }
 
@@ -1149,8 +1430,8 @@ function updateGame(dt) {
         for (let i = 0; i < 10; i++) {
           const a = rnd(0, 2 * PI), R = rnd(40, 70);
           const x = player.pos.x + Math.cos(a) * R, z = player.pos.z + Math.sin(a) * R;
-          if (Math.abs(x) < 185 && Math.abs(z) < 180 && !blocked(x, z, 1.2) && !inLab(x, z)) {
-            spawnZombie(x, z, false);
+          if (Math.abs(x) < 185 && Math.abs(z) < 180 && !blocked(x, z, 1.2) && !inLab(x, z) && !inChurch(x, z)) {
+            spawnZombie(x, z, false, Math.random() < 0.25 ? 'crawler' : 'walker');
             break;
           }
         }
@@ -1271,6 +1552,13 @@ function addAmmo(n) {
   S.reserve += add;
   toast(`+${add} ammo`);
 }
+function addShells(n) {
+  const room = SHELLS_CAP - S.shells;
+  if (room <= 0) { toast('Shell pouch is full.'); return false; }
+  const add = Math.min(n, room);
+  S.shells += add;
+  toast(`+${add} shotgun shells`);
+}
 function bagRoom() {
   if (slotsUsed() < slotCap()) return true;
   toast('Your bag is full. Use or eat something, or find a backpack.');
@@ -1284,7 +1572,8 @@ function renderBag() {
   $('bag-slots').innerHTML = slots;
   const row = (a, b) => `<div class="bag-row"><span>${a}</span><span>${b}</span></div>`;
   $('bag-list').innerHTML =
-    row('Backpack', S.hasBackpack ? 'Equipped (12 slots, 120 rounds)' : 'Not found (4 slots, 36 rounds)') +
+    row('Backpack', S.hasBackpack ? 'Equipped (10 slots, 120 rounds)' : 'Not found (4 slots, 36 rounds)') +
+    row('Shotgun', S.hasShotgun ? `${S.sgClip} in clip / ${S.shells} shells` : 'None') +
     row(`Medkit x${S.medkits}`, '[Q] heals 50') +
     row(`Canned food x${S.food}`, '[F] +35 hunger') +
     row('Pistol', S.hasGun ? `${S.ammo} in clip / ${S.reserve} reserve` : 'None') +
@@ -1331,7 +1620,7 @@ function drawBase() {
 }
 // points of interest, shown on both maps; the objective matches by coordinates
 const POIS = [
-  { name: "Crash site (pistol, backpack)", x: 6, z: 42, color: '#c8c8c8' },
+  { name: 'Crash site (pistol)', x: 6, z: 42, color: '#c8c8c8' },
   { name: "St. Brigid's Church (shelter)", x: OBJ.church.x, z: OBJ.church.z, color: '#e8e2d0' },
   { name: "Sheriff's Office (keycard)", x: OBJ.sheriff.x, z: OBJ.sheriff.z, color: '#4a7ad8' },
   { name: 'Water Plant (fuse)', x: OBJ.water.x, z: OBJ.water.z, color: '#5fd0d8' },
@@ -1486,8 +1775,10 @@ function drawMinimap() {
 // ---------------------------------------------------------------- input
 window.addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
-  if (state === 'cut' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { endCut(); return; }
+  if ((state === 'cut' || state === 'churchcut') && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { skipCut(); return; }
   if (state === 'play' && !e.repeat) {
+    if (e.code === 'Digit1') { switchWeapon('pistol'); return; }
+    if (e.code === 'Digit2') { switchWeapon('shotgun'); return; }
     if (e.code === 'KeyM') { toggleUI('map'); return; }
     if (e.code === 'Tab') { toggleUI('bag'); return; }
     if (e.code === 'Escape' && uiMode) { closeUI(); return; }
@@ -1524,13 +1815,14 @@ $('btn-start').addEventListener('click', () => {
   $('title').hidden = true;
   startCut();
 });
-$('skip-btn').addEventListener('click', () => endCut());
+$('skip-btn').addEventListener('click', () => skipCut());
 $('btn-retry').addEventListener('click', () => location.reload());
 $('btn-again').addEventListener('click', () => location.reload());
 
 // ---------------------------------------------------------------- setup + loop
 buildTown();
 buildCutscene();
+buildChurchCut();
 setupInteractions();
 for (let i = 0; i < 22; i++) {
   const p = freeSpot(false, 30);
@@ -1552,6 +1844,8 @@ function frame(now) {
     camera.lookAt(0, 3, 20);
   } else if (state === 'cut') {
     updateCut(dt);
+  } else if (state === 'churchcut') {
+    updateChurchCut(dt);
   } else if (state === 'play') {
     if (paused) queue.clear();
     if (!paused) updateGame(dt);
@@ -1559,7 +1853,7 @@ function frame(now) {
     // keep the flashlight and pickups alive while paused
     for (const p of pickups) p.g.position.y = p.base + Math.sin(now / 300 + p.base * 7) * 0.08;
   }
-  if (state === 'play' || state === 'cut') updateParticles(dt);
+  if (state === 'play' || state === 'cut' || state === 'churchcut') updateParticles(dt);
   if (state === 'play') {
     // muzzle flash decay
     muzzle.intensity = Math.max(0, muzzle.intensity - dt * 40);

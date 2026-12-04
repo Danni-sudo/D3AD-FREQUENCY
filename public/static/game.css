@@ -286,9 +286,16 @@ kbd {
   white-space: nowrap;
 }
 
+#wpn-name {
+  font-size: 13px;
+  letter-spacing: 0.15em;
+  color: #e0b040;
+  text-align: right;
+}
+
 #toasts {
   position: absolute;
-  top: 18px;
+  top: 250px;
   right: 18px;
   display: flex;
   flex-direction: column;
@@ -338,7 +345,7 @@ kbd {
 #minimap-wrap {
   position: absolute;
   right: 18px;
-  bottom: 84px;
+  top: 18px;
   width: 210px;
   text-align: center;
 }

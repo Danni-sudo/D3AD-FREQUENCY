@@ -16,54 +16,67 @@
 | Shift | Sprint (uses stamina) |
 | Left click | Shoot (raises weapon to aim) |
 | Right click (hold) | Aim down sights |
+| 1 / 2 | Switch weapon (pistol / shotgun, once the shotgun is found) |
 | E | Interact, pick up, advance dialogue |
 | Q | Use medkit (+50 health) |
 | F | Eat canned food (+35 hunger) |
 | R | Reload |
+| M | Open the full world map |
+| Tab | Open the backpack (inventory) |
 | Esc | Pause |
 
 ## Features (Completed)
 - Opening cutscene: handcuffed Eli Carter in a night-time police cruiser, Officer Hale, the zombie in the road, and the crash
+- Town layout with a city-style grid: storefronts, traffic signals, crosswalks, a bus stop, dumpsters, parked cars, and street lamps
+- **Minimap** in the top-right corner. It rotates with Eli's facing and shows the current objective. Press **M** for the full world map.
 - Third-person shooting with headshots, spread when moving, and a flashlight
-- Zombie AI that wanders, aggros on sight or noise, and respawns over time
+- **Church sequence** (replaces the old Marisol encounter):
+  1. Eli forces the St. Brigid's door open (`[E] Force the church door open`).
+  2. A short cutscene plays with the camera locked on Eli as he looks around the pews and altar.
+  3. A crawler (fast, low, 40 HP) bursts out, followed by a walker and a cop zombie.
+  4. The cutscene ends and the zombies are released for Eli to fight.
+- **Deputy backpack**: the cop zombie drops a deputy's backpack when killed. It contains a shotgun and 12 shells, and equipping the shotgun is automatic.
+- **Inventory**: the backpack holds **10 slots**. Without it, Eli has 4 slots. Slots are used by medkits, food, and the shotgun. Shotgun shell reserves are capped at 24. Ammo reserves are capped at 120 with the backpack and 36 without.
+- Zombie types: walker (shambler), crawler (fast, low, 40 HP), and cop (walker carrying the deputy's backpack). Zombies wander, aggro on sight or noise, and respawn over time.
 - Health, hunger, and stamina systems; starvation damage
 - Story chapter 1 in four stages:
-  1. Reach St. Brigid's Church and meet Marisol Vega
+  1. Get through the church and the cop-zombie fight, then reach the Sheriff's office and Water Plant
   2. Collect the Halvorsen keycard (Sheriff's office) and the generator fuse (Water Plant)
   3. Open the Halvorsen Lab on Route 9 and meet Dr. Anna Kwon
   4. Reach the Route 9 evacuation bus to win
-- Survivors recruited: Ray Dunn, Marisol Vega, Dr. Anna Kwon
-- Pickups: ammo, medkits, canned food
+- Survivors recruited: Ray Dunn (gas station), Dr. Anna Kwon (lab). Marisol Vega has been removed.
+- Pickups: ammo, shotgun shells, pistol, medkits, canned food, and the deputy's backpack
 - Game over and chapter-complete screens
 - Synthesized sound effects (no audio files needed)
 
 ## Entry URIs
 | Path | Description |
 |---|---|
-| `/` | Game (title screen, cutscene, gameplay) |
+| `/` | Game (title screen, cutscenes, gameplay) |
 | `/static/game.js` | Game logic |
 | `/static/game.css` | HUD and screen styles |
 | `/api/health` | JSON health check |
 
 ## Data Models and Storage
 - Game state is kept in memory on the client for chapter 1. No user data is stored.
+- Inventory state (`S`): `ammo`/`reserve` for the pistol, `sgClip`/`shells` for the shotgun, `medkits`, `food`, `hasBackpack`, and `hasShotgun`.
 - No Cloudflare bindings (D1, KV, R2) are in use yet.
 
 ## Not Yet Implemented
 - Chapter 2 and beyond (escaping the county, the broader conspiracy)
 - Save and load
 - Full survivor companions following the player
-- Multiple zombie types, boss fights, and inventory management UI
+- Inventory item use from the backpack screen beyond the existing hotkeys
 - Background music and voice acting
 
 ## Recommended Next Steps
-1. Playtest the full route through all four stages and tune the lab and evacuation triggers
+1. Playtest the church sequence, the cop-zombie drop, and the shotgun in a real browser (full manual run-through not yet completed)
 2. Add a save checkpoint at the church (stored in D1 or localStorage)
 3. Add survivor companions and a shelter inventory screen
 4. Begin chapter 2
 
 ## Deployment
 - **Platform**: Cloudflare Pages (static `dist/` plus a Hono Worker for `/api/*`)
-- **Status**: Development build running in the sandbox on port 3000. Not yet deployed.
+- **Status**: Development build running in the sandbox on port 3000. Not yet deployed. Deploy target (Genspark-hosted or the user's own Cloudflare account) is still undecided.
 - **Tech Stack**: Hono, Vite, Wrangler, Three.js 0.160
-- **Last Updated**: 2026-12-02
+- **Last Updated**: 2026-12-04
