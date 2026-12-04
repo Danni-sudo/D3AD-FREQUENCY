@@ -71,6 +71,7 @@ const solids = [];
 function wall(x, z, w, d, h, color, parent = world, extra = {}) {
   const mesh = mk(w, h, d, color, parent, x, h / 2, z, extra);
   const s = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, mesh };
+  s.tall = h >= 3;
   solids.push(s);
   return s;
 }
@@ -111,7 +112,7 @@ function freeSpot(avoidRoads, minDistStart, margin = 1.6) {
   for (let i = 0; i < 80; i++) {
     const x = rnd(-170, 165), z = rnd(-165, 165);
     if (avoidRoads && onRoad(x, z)) continue;
-    if (inLab(x, z) || inChurch(x, z)) continue;
+    if (inLab(x, z) || inChurch(x, z) || inBuilding(x, z, 1)) continue;
     if (Math.hypot(x - START.x, z - START.z) < minDistStart) continue;
     if (blocked(x, z, margin)) continue;
     return { x, z };
@@ -277,15 +278,278 @@ function lamp(x, z, lit, parent = world, intensity = 16) {
 }
 const lampLights = [];
 
-function house(x, z, w, d, h, color) {
-  wall(x, z, w, d, h, color);
-  mk(w + 0.6, 0.35, d + 0.6, 0x2a211c, world, x, h + 0.18, z);
-  for (let i = -1; i <= 1; i++) {
-    if (w < 8) break;
-    const lit = Math.random() < 0.35;
-    mk(1.1, 1.2, 0.06, 0x0d141a, world, x + i * (w / 3), h * 0.55, z + d / 2 + 0.03,
-      { emissive: lit ? 0xffb35a : 0x000000, emissiveIntensity: lit ? 0.9 : 0 });
+// ---------------------------------------------------------------- enterable buildings
+// Every house, shop and civic building is a shell with one door, facing a street.
+// side = +1 puts the door on the +z face, -1 on the -z face. Local frame used by lbox():
+// p runs along x (building width); q runs from the back wall toward the door, scaled by side,
+// so q = LB/2 is the front face that holds the door.
+const buildings = [];
+const DOOR_W = 1.6, DOOR_H = 2.45, WALL_T = 0.45;
+const SOLID = { solid: true, tall: true };  // shell walls: block movement, shots and the camera
+const FURN = { solid: true };               // furniture: blocks movement and shots only
+let indoorB = null;    // building the player is inside, or null
+let indoorCeil = 0;    // ceiling height while inside (camera clamp)
+let doorBusy = false;  // true while a door fade transition runs
+const interiorLight = new T.PointLight(0xffd7a0, 0, 18, 1.6);
+scene.add(interiorLight);
+const HOUSE_NAMES = ['Tanner', 'Greer', 'Voss', 'Mabry', 'Okafor', 'Lind', 'Hale', 'Reyes', 'Cole', 'Ashby', 'Doyle', 'Whitlock', 'Pruitt'];
+const NORTH_NAMES = ['Hardware', 'Pharmacy', 'Diner', 'Laundromat', 'Video Store', 'Barber', 'Post Office', 'Bakery'];
+const SOUTH_NAMES = ['Pawn Shop', 'Grocery', 'Bait & Tackle', 'Florist', 'Motel Office', 'Bank'];
+const LOOT_TYPES = ['ammo', 'ammo', 'food', 'med', 'shells', 'food'];
+const LOOT_LABEL = { ammo: 'Take ammo', shells: 'Take shotgun shells', food: 'Take canned food', med: 'Take medkit' };
+
+// furniture and room rules per building layout
+const LAYOUTS = {
+  house: {
+    partition: true, loot: [1, 2], zombies: [0, 1],
+    specs: [
+      { w: 2.4, d: 1.0, h: 0.85, c: 0x4a3a2e }, { w: 1.5, d: 1.5, h: 0.8, c: 0x6b4f35 },
+      { w: 2.2, d: 0.7, h: 1.8, c: 0x3e2e22 }, { w: 2.0, d: 1.4, h: 0.6, c: 0x7a6e5c },
+      { w: 0.8, d: 0.8, h: 1.9, c: 0xc8c8c4 }, { w: 1.2, d: 0.6, h: 0.9, c: 0x5a4a3a }
+    ]
+  },
+  shop: {
+    partition: false, loot: [2, 3], zombies: [0, 2],
+    specs: [
+      { w: 4.5, d: 1.1, h: 1.1, c: 0x5a4a38 },
+      { w: 4.0, d: 0.6, h: 2.1, c: 0x4a3e30 }, { w: 4.0, d: 0.6, h: 2.1, c: 0x4a3e30 }, { w: 4.0, d: 0.6, h: 2.1, c: 0x4a3e30 },
+      { w: 1.2, d: 1.2, h: 0.9, c: 0x6a5a3a }, { w: 1.2, d: 1.2, h: 0.9, c: 0x6a5a3a }
+    ]
+  },
+  station: {
+    partition: false, loot: [2, 2], zombies: [0, 1],
+    specs: [
+      { w: 6.0, d: 1.2, h: 1.1, c: 0x5a4a38 }, { w: 1.2, d: 1.0, h: 2.0, c: 0xc8c8c4 },
+      { w: 1.2, d: 1.0, h: 2.0, c: 0xc8c8c4 }, { w: 4.0, d: 0.6, h: 2.2, c: 0x4a3e30 }
+    ]
+  },
+  office: {
+    partition: true, loot: [1, 2], zombies: [0, 1],
+    specs: [
+      { w: 2.4, d: 1.2, h: 0.9, c: 0x5a4a3a }, { w: 2.4, d: 1.2, h: 0.9, c: 0x5a4a3a },
+      { w: 2.4, d: 1.2, h: 0.9, c: 0x5a4a3a }, { w: 1.0, d: 0.6, h: 1.8, c: 0x6a6e74 },
+      { w: 1.0, d: 0.6, h: 1.8, c: 0x6a6e74 }, { w: 2.0, d: 1.0, h: 0.8, c: 0x4a3a2a }
+    ]
+  },
+  plant: {
+    partition: false, loot: [1, 1], zombies: [1, 2],
+    specs: [
+      { w: 2.4, d: 2.4, h: 2.6, c: 0x5b6670 }, { w: 2.4, d: 2.4, h: 2.6, c: 0x5b6670 },
+      { w: 2.4, d: 2.4, h: 2.2, c: 0x6b7580 }, { w: 2.2, d: 1.0, h: 1.0, c: 0x3a4248 }
+    ]
   }
+};
+
+const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+function inBuilding(x, z, m = 0.5) {
+  return buildings.some((b) => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
+}
+// box in building-local coordinates; solid boxes block movement, shots and (if tall) the camera
+function lbox(b, p0, p1, q0, q1, y0, y1, color, o = {}) {
+  const x0 = b.cx + Math.min(p0, p1), x1 = b.cx + Math.max(p0, p1);
+  const qa = b.side * q0, qb = b.side * q1;
+  const z0 = b.cz + Math.min(qa, qb), z1 = b.cz + Math.max(qa, qb);
+  const m = mk(x1 - x0, y1 - y0, z1 - z0, color, world, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, o.extra || {});
+  if (o.solid) solids.push({ x0, x1, z0, z1, mesh: m, tall: !!o.tall });
+  return m;
+}
+const rectHits = (a, c, m) => a.p0 < c.p1 + m && a.p1 > c.p0 - m && a.q0 < c.q1 + m && a.q1 > c.q0 - m;
+
+// one building: shell, closed door, interior furniture, loot and any zombies inside
+function makeBuilding(o) {
+  const LA = o.w, LB = o.d, h = o.h, s = o.side, WT = WALL_T, hd = DOOR_W / 2;
+  const L = LAYOUTS[o.layout];
+  const b = {
+    name: o.name, kind: o.kind, cx: o.x, cz: o.z, LA, LB, h, side: s,
+    x0: o.x - LA / 2, x1: o.x + LA / 2, z0: o.z - LB / 2, z1: o.z + LB / 2,
+    open: false, door: null, doorSolid: null, rects: []
+  };
+  buildings.push(b);
+  const col = o.color, pa = LA / 2 - WT, qa = LB / 2 - WT;
+
+  // floor, roof, and the four walls; the front wall has the doorway
+  lbox(b, -LA / 2, LA / 2, -LB / 2, LB / 2, 0, 0.08, o.floor || 0x3a2c20);
+  mk(LA + 0.6, 0.35, LB + 0.6, 0x2a211c, world, o.x, h + 0.18, o.z);
+  lbox(b, -LA / 2, -hd, LB / 2 - WT, LB / 2, 0, h, col, SOLID);
+  lbox(b, hd, LA / 2, LB / 2 - WT, LB / 2, 0, h, col, SOLID);
+  lbox(b, -hd, hd, LB / 2 - WT, LB / 2, DOOR_H, h, col);            // lintel over the doorway
+  lbox(b, -LA / 2, LA / 2, -LB / 2, -LB / 2 + WT, 0, h, col, SOLID); // back wall
+  lbox(b, -LA / 2, -LA / 2 + WT, -LB / 2 + WT, LB / 2 - WT, 0, h, col, SOLID);
+  lbox(b, LA / 2 - WT, LA / 2, -LB / 2 + WT, LB / 2 - WT, 0, h, col, SOLID);
+  lbox(b, -hd - 0.12, -hd, LB / 2 - 0.02, LB / 2 + 0.06, 0, DOOR_H + 0.05, 0x1a1410);  // door frame
+  lbox(b, hd, hd + 0.12, LB / 2 - 0.02, LB / 2 + 0.06, 0, DOOR_H + 0.05, 0x1a1410);
+
+  // the closed door fills the doorway and is solid until it is opened
+  const zA = b.cz + s * (LB / 2 - WT), zB = b.cz + s * (LB / 2);
+  b.doorSolid = { x0: b.cx - hd, x1: b.cx + hd, z0: Math.min(zA, zB), z1: Math.max(zA, zB), tall: true };
+  solids.push(b.doorSolid);
+  // the door panel hinges on its left edge; rotation is animated in updateDoors()
+  b.door = new T.Group();
+  b.door.position.set(b.cx - hd, 0, b.cz + s * (LB / 2 - WT / 2));
+  world.add(b.door);
+  const panel = new T.Mesh(new T.BoxGeometry(DOOR_W, DOOR_H, 0.12), M(0x4a2c18));
+  panel.position.set(hd, DOOR_H / 2, 0);
+  b.door.add(panel);
+  mk(0.1, 0.1, 0.1, 0xc8b060, b.door, DOOR_W * 0.8, 1.1, 0.1);  // knob
+
+  // facade details
+  if (o.kind === 'house') {
+    for (const [p0, p1] of [[-LA / 2 + 1.0, -hd - 0.6], [hd + 0.6, LA / 2 - 1.0]]) {
+      const c = (p0 + p1) / 2;
+      const lit = Math.random() < 0.35;
+      lbox(b, c - 0.55, c + 0.55, LB / 2, LB / 2 + 0.05, h * 0.45, h * 0.45 + 1.3, 0x0d141a,
+        { extra: { emissive: lit ? 0xffb35a : 0x000000, emissiveIntensity: lit ? 0.9 : 0 } });
+    }
+  }
+  if (o.kind === 'shop') {
+    for (const [p0, p1] of [[-LA / 2 + 0.5, -hd - 0.15], [hd + 0.15, LA / 2 - 0.5]]) {
+      lbox(b, p0, p1, LB / 2, LB / 2 + 0.05, 0.4, 2.1, 0x18242e, { extra: { emissive: 0x0a1822, emissiveIntensity: 0.4 } });
+    }
+    lbox(b, -hd - 0.6, hd + 0.6, LB / 2, LB / 2 + 1.3, 2.75, 2.9, 0x3a1e18);  // awning
+  }
+  if (o.sign) {
+    const sw = o.sign.w || LA * 0.5;
+    lbox(b, -sw / 2, sw / 2, LB / 2, LB / 2 + 0.15, o.sign.y - 0.4, o.sign.y + 0.4, o.sign.color,
+      { extra: { emissive: o.sign.color, emissiveIntensity: 0.9 } });
+  }
+
+  // interior: a clear path from the door, an optional partition with a gap, furniture, a ceiling lamp
+  b.rects.push({ p0: -hd - 0.8, p1: hd + 0.8, q0: qa - 2.4, q1: qa + 0.5 });
+  if (L.partition) {
+    const gapLeft = Math.random() < 0.5;
+    const gp0 = gapLeft ? -pa : pa - 1.8, gp1 = gp0 + 1.8;
+    const wp0 = gapLeft ? gp1 : -pa, wp1 = gapLeft ? pa : gp0;
+    lbox(b, wp0, wp1, -0.12, 0.12, 0, h - 0.2, 0xcfc7b5, SOLID);
+    b.rects.push({ p0: wp0, p1: wp1, q0: -0.12, q1: 0.12 });
+    b.rects.push({ p0: gp0, p1: gp1, q0: -1.4, q1: 1.4 });  // keep the gap clear
+  }
+  for (const sp of L.specs) {
+    const swap = Math.random() < 0.5;
+    const sw = swap ? sp.d : sp.w, sd = swap ? sp.w : sp.d;
+    for (let t = 0; t < 40; t++) {
+      const p = rnd(-pa + sw / 2, pa - sw / 2), q = rnd(-qa + sd / 2, qa - sd / 2);
+      const r = { p0: p - sw / 2, p1: p + sw / 2, q0: q - sd / 2, q1: q + sd / 2 };
+      if (b.rects.some((c) => rectHits(r, c, 0.6))) continue;
+      lbox(b, r.p0, r.p1, r.q0, r.q1, 0, sp.h, sp.c, FURN);
+      b.rects.push(r);
+      break;
+    }
+  }
+  lbox(b, -0.45, 0.45, -0.45, 0.45, h - 0.32, h - 0.22, 0xfff0c0, { extra: { emissive: 0xfff0c0, emissiveIntensity: 1.2 } });
+
+  // loot and zombies inside
+  const nLoot = randInt(L.loot[0], L.loot[1]);
+  for (let i = 0; i < nLoot; i++) {
+    const sp = innerSpot(b);
+    if (!sp) break;
+    const type = LOOT_TYPES[Math.floor(Math.random() * LOOT_TYPES.length)];
+    const it = addPickup(sp.x, sp.z, type, LOOT_LABEL[type], () => grantLoot(type));
+    it.cond = () => indoorB === b;
+    it.indoor = b;
+  }
+  const nZ = randInt(L.zombies[0], L.zombies[1]);
+  for (let i = 0; i < nZ; i++) {
+    const sp = innerSpot(b);
+    if (sp) spawnZombie(sp.x, sp.z, false, Math.random() < 0.3 ? 'crawler' : 'walker');
+  }
+
+  // the outside door, and the leave point used from inside
+  const doorZ = b.cz + s * (LB / 2 - WT / 2);
+  interact(b.cx, doorZ, () => (b.open ? `Enter ${b.name}` : `Open the ${b.name} door`), () => {
+    if (doorBusy) return;
+    if (!b.open) openDoor(b);
+    else enterBuilding(b);
+  }, { range: 2.6, cond: () => indoorB !== b, priority: true });
+  interact(b.cx, b.cz + s * (LB / 2 - 1.2), () => `Leave ${b.name}`, () => exitBuilding(b),
+    { range: 2.2, cond: () => indoorB === b, priority: true });
+  return b;
+}
+// a random free point inside a building (used for loot and zombies)
+function inFootprint(b, x, z) {
+  return x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
+}
+// set the indoor state from the player's position: walking through an open door counts too
+function setIndoor(b) {
+  if (b === indoorB) return;
+  indoorB = b;
+  if (b) {
+    indoorCeil = b.h - 0.5;
+    interiorLight.position.set(b.cx, b.h - 1.5, b.cz);
+    interiorLight.intensity = 5;
+    toast(`Inside: ${b.name}.`);
+  } else {
+    interiorLight.intensity = 0;
+    indoorCeil = 0;
+  }
+}
+function updateIndoor() {
+  const here = buildings.find((b) => b.open && inFootprint(b, player.pos.x, player.pos.z)) || null;
+  setIndoor(here);
+}
+function innerSpot(b) {
+  const pa = b.LA / 2 - WALL_T - 0.6, qa = b.LB / 2 - WALL_T - 0.6;
+  for (let i = 0; i < 60; i++) {
+    const p = rnd(-pa, pa), q = rnd(-qa, qa);
+    const r = { p0: p - 0.3, p1: p + 0.3, q0: q - 0.3, q1: q + 0.3 };
+    if (b.rects.some((c) => rectHits(r, c, 0.2))) continue;
+    return { x: b.cx + p, z: b.cz + b.side * q };
+  }
+  return null;
+}
+function grantLoot(type) {
+  if (type === 'ammo') return addAmmo(12) !== false;
+  if (type === 'shells') return addShells(6) !== false;
+  if (!bagRoom()) return false;
+  if (type === 'food') { S.food++; toast('Canned food acquired'); }
+  else { S.medkits++; toast('Medkit acquired'); }
+  return true;
+}
+function openDoor(b) {
+  b.open = true;
+  const i = solids.indexOf(b.doorSolid);
+  if (i >= 0) solids.splice(i, 1);
+  tone(140, 70, 0.35, 0.35, 'square');
+  noise(0.2, 0.3, 900);
+  toast(`The ${b.name} door swings open.`);
+}
+function updateDoors(dt) {
+  for (const b of buildings) {
+    if (!b.door) continue;
+    const target = b.open ? b.side * PI / 2 : 0;
+    b.door.rotation.y = angleLerp(b.door.rotation.y, target, 5 * dt);
+  }
+}
+// fade out, move the player inside, fade back in
+function enterBuilding(b) {
+  if (doorBusy || state !== 'play') return;
+  doorBusy = true;
+  fade(true);
+  setTimeout(() => {
+    player.pos.set(b.cx, 0, b.cz + b.side * (b.LB / 2 - 1.3));
+    player.yaw = Math.atan2(0, b.side);       // face into the room
+    player.vy = 0;
+    setIndoor(b);
+    setTimeout(() => { fade(false); doorBusy = false; }, 120);
+  }, 600);
+}
+// fade out, move the player back outside the door, fade in
+function exitBuilding(b) {
+  if (doorBusy || indoorB !== b) return;
+  doorBusy = true;
+  fade(true);
+  setTimeout(() => {
+    setIndoor(null);
+    player.pos.set(b.cx, 0, b.cz + b.side * (b.LB / 2 + 1.3));
+    resolve(player.pos, 0.38);
+    player.vy = 0;
+    player.yaw = Math.atan2(0, -b.side);      // face out of the door
+    setTimeout(() => { fade(false); doorBusy = false; }, 120);
+  }, 600);
+}
+// houses face the nearest street: north of Main St face +z, south of it face -z, far north faces Route 9
+function house(x, z, w, d, h, color, name) {
+  const side = z < -40 ? -1 : z < 33 ? 1 : -1;
+  makeBuilding({ kind: 'house', layout: 'house', name: `${name} house`, x, z, w, d, h, color, side });
 }
 function tree(x, z) {
   const g = new T.Group();
@@ -310,7 +574,7 @@ function buildChurch(parent, withSolids) {
   const slab = (x, z, w, d, h, color, extra = {}) => {
     const m = mk(w, h, d, color, parent, x, h / 2, z, extra);
     if (!withSolids) return null;
-    const s = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, mesh: m };
+    const s = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, mesh: m, tall: h >= 3 };
     solids.push(s);
     return s;
   };
@@ -477,21 +741,10 @@ function endChurchCut() {
   }, 900);
 }
 
-// a storefront: solid block, glass front, awning and a lit sign
-function storefront(x, z, w, d, h, color, sign, dir) {
-  wall(x, z, w, d, h, color);
-  mk(w + 0.6, 0.35, d + 0.6, 0x2a211c, world, x, h + 0.18, z);
-  const fz = z + dir * (d / 2);
-  mk(w * 0.8, 1.6, 0.1, 0x18242e, world, x, 1.2, fz + dir * 0.05, { emissive: 0x0a1822, emissiveIntensity: 0.4 });
-  mk(w * 0.9, 0.12, 1.3, 0x3a1e18, world, x, 2.3, fz + dir * 0.65);
-  mk(w * 0.7, 0.8, 0.15, sign, world, x, h * 0.8, fz + dir * 0.08, { emissive: sign, emissiveIntensity: 0.9 });
-  if (w >= 10) {
-    for (let i = -1; i <= 1; i++) {
-      const lit = Math.random() < 0.4;
-      mk(1.1, 1.2, 0.08, 0x0d141a, world, x + i * (w / 3), h * 0.5, fz + dir * 0.05,
-        { emissive: lit ? 0xffb35a : 0x000000, emissiveIntensity: lit ? 0.9 : 0 });
-    }
-  }
+// a shop: an enterable building with a glass front, awning and lit sign
+function shopFront(x, z, w, d, h, color, sign, side, name) {
+  makeBuilding({ kind: 'shop', layout: 'shop', name, x, z, w, d, h, color, side,
+    sign: { color: sign, y: h * 0.8, w: w * 0.7 } });
 }
 
 // downtown blocks on both sides of Main Street, plus street details
@@ -502,13 +755,13 @@ function buildCity() {
     [10, 18, 14, 9, 7, 0x655a4c, 0xd04040], [30, 18, 14, 9, 8, 0x5f6268, 0x40b0d0],
     [50, 18, 14, 9, 7, 0x6e5f50, 0xe05a9a], [70, 18, 14, 9, 8, 0x5a5f5e, 0xc8c040]
   ];
-  for (const [x, z, w, d, h, c, s] of north) storefront(x, z, w, d, h, c, s, 1);
+  north.forEach(([x, z, w, d, h, c, s], i) => shopFront(x, z, w, d, h, c, s, 1, NORTH_NAMES[i % NORTH_NAMES.length]));
   const south = [
     [-120, 62, 14, 10, 7, 0x5a5448, 0x7a3ad0], [-100, 62, 14, 10, 8, 0x6a5c4a, 0x3a9ad0],
     [-80, 62, 12, 10, 7, 0x4f5a5e, 0xd06020], [0, 62, 14, 10, 7, 0x6a6050, 0x30a050],
     [30, 62, 12, 10, 7, 0x5e5a50, 0xf0e070], [86, 62, 12, 10, 7, 0x4a5058, 0xe04040]
   ];
-  for (const [x, z, w, d, h, c, s] of south) storefront(x, z, w, d, h, c, s, -1);
+  south.forEach(([x, z, w, d, h, c, s], i) => shopFront(x, z, w, d, h, c, s, -1, SOUTH_NAMES[i % SOUTH_NAMES.length]));
   // traffic signals at the Main Street corners
   for (const [x, z] of [[-67, 31.5], [-53, 48.5], [93, 31.5], [107, 48.5]]) {
     wall(x, z, 0.4, 0.4, 5, 0x222426);
@@ -556,16 +809,18 @@ function buildTown() {
   spire.position.set(-60, 25, -62);
   world.add(spire);
 
-  // sheriff's office
-  wall(-30, 62, 16, 12, 8, 0x3c4a5c);
-  mk(6, 1, 0.2, 0x1a3f8a, world, -30, 6.5, 56.1, { emissive: 0x1a3f8a, emissiveIntensity: 0.4 });
-  // gas station
-  wall(60, 68, 20, 12, 6, 0x8a2e24);
+  // sheriff's office (enterable, door on the Main Street side)
+  makeBuilding({ kind: 'office', layout: 'office', name: "Sheriff's Office", x: -30, z: 62, w: 16, d: 12, h: 8,
+    color: 0x3c4a5c, side: -1, sign: { color: 0x1a3f8a, y: 6.5, w: 6 } });
+  // gas station (enterable)
+  makeBuilding({ kind: 'station', layout: 'station', name: 'Gas Station', x: 60, z: 68, w: 20, d: 12, h: 6,
+    color: 0x8a2e24, side: -1, sign: { color: 0xdb3b2a, y: 4.6, w: 5 } });
   mk(3, 0.4, 3, 0xdb3b2a, world, 50, 4.4, 56, { emissive: 0xdb3b2a, emissiveIntensity: 0.3 });
   mk(0.5, 1.6, 0.5, 0x333333, world, 50, 0.8, 50); // pump
   mk(0.5, 1.6, 0.5, 0x333333, world, 56, 0.8, 50);
-  // water plant
-  wall(100, -60, 18, 14, 9, 0x5a6470);
+  // water plant (enterable, door on the Water Plant road)
+  makeBuilding({ kind: 'plant', layout: 'plant', name: 'Water Plant', x: 100, z: -60, w: 18, d: 14, h: 9,
+    color: 0x5a6470, side: 1 });
   const tank = new T.Mesh(new T.CylinderGeometry(4, 4, 10, 10), M(0x6b7580));
   tank.position.set(118, 5, -62);
   world.add(tank);
@@ -591,7 +846,7 @@ function buildTown() {
     [150, 30, 14, 12, 7, 0x6a5a4a], [165, -40, 12, 14, 7, 0x5a6070], [140, -75, 14, 12, 6, 0x735f4c],
     [-175, -95, 12, 12, 7, 0x6a5a4a], [-80, -110, 12, 10, 6, 0x5f5a4a]
   ];
-  for (const h of houses) house(...h);
+  houses.forEach((h, i) => house(...h, HOUSE_NAMES[i % HOUSE_NAMES.length]));
   buildCity();
 
   // street lamps along Main St and Route 9
@@ -930,7 +1185,7 @@ function updateHUD() {
 
 // ---------------------------------------------------------------- interactions
 function interact(x, z, label, use, opts = {}) {
-  const it = { x, z, label, use, range: opts.range || 2.2, done: false, cond: opts.cond || null };
+  const it = { x, z, label, use, range: opts.range || 2.2, done: false, cond: opts.cond || null, priority: !!opts.priority };
   interactables.push(it);
   return it;
 }
@@ -966,25 +1221,27 @@ function addPickup(x, z, type, label, onGet, y = 0.5) {
     g.visible = false;
     pickSnd();
   }, { range: 2 });
+  pickups[pickups.length - 1].it = it;
   return it;
 }
-function useNearest() {
+// the interaction E would trigger: door and exit prompts first, then the nearest in range
+function pickInteract() {
   let best = null, bd = Infinity;
   for (const it of interactables) {
     if (it.done || (it.cond && !it.cond())) continue;
     const d = Math.hypot(it.x - player.pos.x, it.z - player.pos.z);
-    if (d < it.range && d < bd) { bd = d; best = it; }
+    if (d >= it.range) continue;
+    const score = it.priority ? d - 100 : d;
+    if (score < bd) { bd = score; best = it; }
   }
+  return best;
+}
+function useNearest() {
+  const best = pickInteract();
   if (best) best.use();
 }
 function nearestLabel() {
-  let best = null, bd = Infinity;
-  for (const it of interactables) {
-    if (it.done || (it.cond && !it.cond())) continue;
-    const d = Math.hypot(it.x - player.pos.x, it.z - player.pos.z);
-    if (d < it.range && d < bd) { bd = d; best = it; }
-  }
-  return best;
+  return pickInteract();
 }
 
 function setupInteractions() {
@@ -1349,9 +1606,18 @@ function updateCamera(dt) {
   const tx = player.pos.x + right.x * sh;
   const ty = player.pos.y + 1.5;
   const tz = player.pos.z + right.z * sh;
-  const cx = tx + back.x * dist * Math.cos(p);
-  const cy = ty + dist * Math.sin(p);
-  const cz = tz + back.z * dist * Math.cos(p);
+  // offset from the look target to the ideal camera spot
+  const ox = back.x * dist * Math.cos(p), oy = dist * Math.sin(p), oz = back.z * dist * Math.cos(p);
+  // pull the camera in when a tall wall is between Eli and the camera (raySlab returns a fraction of the offset)
+  let f = 1;
+  for (const s of solids) {
+    if (!s.tall) continue;
+    const t = raySlab({ x: tx, z: tz }, { x: ox, z: oz }, s);
+    if (t !== null && t < f) f = t;
+  }
+  if (f < 1) f = Math.max(0.12, f - 0.04);
+  let cx = tx + ox * f, cy = ty + oy * f, cz = tz + oz * f;
+  if (indoorB) cy = Math.min(cy, indoorCeil - 0.2);
   camera.position.set(cx, cy, cz);
   if (shakeT > 0) {
     shakeT = Math.max(0, shakeT - dt);
@@ -1408,8 +1674,10 @@ function updateGame(dt) {
   if (queue.has('fire')) fire();
   queue.clear();
 
+  updateDoors(dt);
   if (!dlgActive) {
     updatePlayer(dt);
+    updateIndoor();
   } else {
     animateHuman(player.model, 0, dt, 'walk');
   }
@@ -1430,7 +1698,7 @@ function updateGame(dt) {
         for (let i = 0; i < 10; i++) {
           const a = rnd(0, 2 * PI), R = rnd(40, 70);
           const x = player.pos.x + Math.cos(a) * R, z = player.pos.z + Math.sin(a) * R;
-          if (Math.abs(x) < 185 && Math.abs(z) < 180 && !blocked(x, z, 1.2) && !inLab(x, z) && !inChurch(x, z)) {
+          if (Math.abs(x) < 185 && Math.abs(z) < 180 && !blocked(x, z, 1.2) && !inLab(x, z) && !inChurch(x, z) && !inBuilding(x, z, 1)) {
             spawnZombie(x, z, false, Math.random() < 0.25 ? 'crawler' : 'walker');
             break;
           }
@@ -1596,6 +1864,7 @@ function rectWorld(g, x0, x1, z0, z1, color) {
 function drawBase() {
   const g = baseCanvas.getContext('2d');
   rectWorld(g, -WORLD_HALF, WORLD_HALF, -WORLD_HALF, WORLD_HALF, '#17231a');
+  for (const b of buildings) rectWorld(g, b.x0, b.x1, b.z0, b.z1, '#2e271e'); // building floors
   // roads
   rectWorld(g, -WORLD_HALF, WORLD_HALF, 33, 47, '#2a2d30');   // Main Street
   rectWorld(g, -66, -54, -52, 40, '#2a2d30');                 // Church Lane
@@ -1833,6 +2102,16 @@ for (const [x, z] of [[46, 47], [54, 44], [60, 46], [42, 52]]) spawnZombie(x, z,
 drawBase();
 respawnT = 20;
 
+// read-only test handle (no gameplay effect)
+window.__df = {
+  get state() { return state; },
+  get indoor() { return indoorB ? indoorB.name : null; },
+  get paused() { return paused; },
+  get busy() { return doorBusy; },
+  player, S, buildings, zombies, pickups,
+  useNearest, nearestLabel, interactables, setPaused: (v) => { paused = v; }
+};
+
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -1851,7 +2130,10 @@ function frame(now) {
     if (!paused) updateGame(dt);
     else updateCamera(dt);
     // keep the flashlight and pickups alive while paused
-    for (const p of pickups) p.g.position.y = p.base + Math.sin(now / 300 + p.base * 7) * 0.08;
+    for (const p of pickups) {
+      p.g.position.y = p.base + Math.sin(now / 300 + p.base * 7) * 0.08;
+      if (p.it) p.g.visible = !p.it.done && (!p.it.indoor || indoorB === p.it.indoor);
+    }
   }
   if (state === 'play' || state === 'cut' || state === 'churchcut') updateParticles(dt);
   if (state === 'play') {

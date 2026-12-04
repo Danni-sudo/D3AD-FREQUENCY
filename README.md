@@ -17,7 +17,7 @@
 | Left click | Shoot (raises weapon to aim) |
 | Right click (hold) | Aim down sights |
 | 1 / 2 | Switch weapon (pistol / shotgun, once the shotgun is found) |
-| E | Interact, pick up, advance dialogue |
+| E | Interact, pick up, advance dialogue. At a door: open it, enter, or leave |
 | Q | Use medkit (+50 health) |
 | F | Eat canned food (+35 hunger) |
 | R | Reload |
@@ -28,6 +28,13 @@
 ## Features (Completed)
 - Opening cutscene: handcuffed Eli Carter in a night-time police cruiser, Officer Hale, the zombie in the road, and the crash
 - Town layout with a city-style grid: storefronts, traffic signals, crosswalks, a bus stop, dumpsters, parked cars, and street lamps
+- **Doors and enterable buildings**: houses, shops (Hardware and others), the Sheriff's Office, the Gas Station, and the Water Plant each have a hinged front door. Doors start closed and are solid.
+  - Press **E** at a closed door to open it. Press **E** again at the open doorway to enter.
+  - Walking through an already-open door also puts Eli indoors.
+  - Press **E** near the door from inside to leave. Entering and leaving fade to black.
+  - Interiors have walls, a ceiling lamp, and a warm indoor light. Houses and offices have partitions, and each interior has furniture from its layout.
+  - Loot and zombies can be inside. Loot is only visible and collectable from the matching side of the wall.
+  - Church and lab are not enterable yet.
 - **Minimap** in the top-right corner. It rotates with Eli's facing and shows the current objective. Press **M** for the full world map.
 - Third-person shooting with headshots, spread when moving, and a flashlight
 - **Church sequence** (replaces the old Marisol encounter):
@@ -66,6 +73,8 @@
 - Chapter 2 and beyond (escaping the county, the broader conspiracy)
 - Save and load
 - Full survivor companions following the player
+- Enterable church and lab (currently exterior only)
+- Interior-specific zombie spawns beyond the layout defaults (not tuned)
 - Inventory item use from the backpack screen beyond the existing hotkeys
 - Background music and voice acting
 
@@ -79,4 +88,4 @@
 - **Platform**: Cloudflare Pages (static `dist/` plus a Hono Worker for `/api/*`)
 - **Status**: Development build running in the sandbox on port 3000. Not yet deployed. Deploy target (Genspark-hosted or the user's own Cloudflare account) is still undecided.
 - **Tech Stack**: Hono, Vite, Wrangler, Three.js 0.160
-- **Last Updated**: 2026-12-04
+- **Last Updated**: 2026-12-04 (doors, interiors, and enterable buildings added)
