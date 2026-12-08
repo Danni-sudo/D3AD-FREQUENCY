@@ -26,24 +26,24 @@
 | Esc | Pause |
 
 ## Features (Completed)
-- Opening cutscene: handcuffed Eli Carter in a night-time police cruiser, Officer Hale, the zombie in the road, and the crash
+- Opening cutscene: handcuffed Damon Cross in a night-time police cruiser, Officer Hale, the zombie in the road, and the crash
 - Town layout with a city-style grid: storefronts, traffic signals, crosswalks, a bus stop, dumpsters, parked cars, and street lamps
 - **Doors and enterable buildings**: houses, shops (Hardware and others), the Sheriff's Office, the Gas Station, and the Water Plant each have a hinged front door. Doors start closed and are solid.
   - Press **E** at a closed door to open it. Press **E** again at the open doorway to enter.
-  - Walking through an already-open door also puts Eli indoors.
+  - Walking through an already-open door also puts Damon indoors.
   - Press **E** near the door from inside to leave. Entering and leaving fade to black.
   - Interiors have walls, a ceiling lamp, and a warm indoor light. Houses and offices have partitions, and each interior has furniture from its layout.
   - Loot and zombies can be inside. Loot is only visible and collectable from the matching side of the wall.
   - Church and lab are not enterable yet.
-- **Minimap** in the top-right corner. It rotates with Eli's facing and shows the current objective. Press **M** for the full world map.
+- **Minimap** in the top-right corner. It rotates with Damon's facing and shows the current objective. Press **M** for the full world map.
 - Third-person shooting with headshots, spread when moving, and a flashlight
 - **Church sequence** (replaces the old Marisol encounter):
-  1. Eli forces the St. Brigid's door open (`[E] Force the church door open`).
-  2. A short cutscene plays with the camera locked on Eli as he looks around the pews and altar.
+  1. Damon forces the St. Brigid's door open (`[E] Force the church door open`).
+  2. A short cutscene plays with the camera locked on Damon as he looks around the pews and altar.
   3. A crawler (fast, low, 40 HP) bursts out, followed by a walker and a cop zombie.
-  4. The cutscene ends and the zombies are released for Eli to fight.
+  4. The cutscene ends and the zombies are released for Damon to fight.
 - **Deputy backpack**: the cop zombie drops a deputy's backpack when killed. It contains a shotgun and 12 shells, and equipping the shotgun is automatic.
-- **Inventory**: the backpack holds **10 slots**. Without it, Eli has 4 slots. Slots are used by medkits, food, and the shotgun. Shotgun shell reserves are capped at 24. Ammo reserves are capped at 120 with the backpack and 36 without.
+- **Inventory**: the backpack holds **10 slots**. Without it, Damon has 4 slots. Slots are used by medkits, food, and the shotgun. Shotgun shell reserves are capped at 24. Ammo reserves are capped at 120 with the backpack and 36 without.
 - Zombie types: walker (shambler), crawler (fast, low, 40 HP), and cop (walker carrying the deputy's backpack). Zombies wander, aggro on sight or noise, and respawn over time.
 - Health, hunger, and stamina systems; starvation damage
 - Story chapter 1 in four stages:
@@ -59,13 +59,13 @@
   - **Knife**: short-range melee (press 3). Stabs the nearest zombie in a front arc, 50 damage.
   - **Clue notes**: 4 readable notes about how the infection began (counter in the HUD as `Clues x/4`). Reading one shows its text.
   - **Energy buster**: green pickups. For 12 seconds they refill stamina, sprinting does not drain stamina, and movement is faster. A HUD tag shows the time left.
-  - **Virus blast site**: a green pit at the east edge of town. Touching it infects Eli, who slowly loses health until he uses a medkit (Q). An `INFECTED` HUD tag shows while infected.
+  - **Virus blast site**: a green pit at the east edge of town. Touching it infects Damon, who slowly loses health until he uses a medkit (Q). An `INFECTED` HUD tag shows while infected.
   - **Insane people**: masked, cleaver-wielding humans with 90 HP. They spawn in the town and aggro from farther away than walkers.
   - **Abandoned-house buffers**: five more enterable abandoned houses on the south edge, between the town and the blast site.
   - **Radio tower** on Route 9, shown on the map.
   - **Mountains and trees** on the horizon, drawn without fog.
-  - **Virus-storm weather**: night rain that follows Eli and occasional lightning.
-  - **Map markers**: the world map (M) and the minimap show the blast site, the radio tower, and supplies Eli has spotted within 25 units.
+  - **Virus-storm weather**: night rain that follows Damon and occasional lightning.
+  - **Map markers**: the world map (M) and the minimap show the blast site, the radio tower, and supplies Damon has spotted within 25 units.
 
 ## Entry URIs
 | Path | Description |
@@ -86,7 +86,7 @@
 - Full survivor companions following the player
 - Enterable church and lab (currently exterior only)
 - Interior-specific zombie spawns beyond the layout defaults (not tuned)
-- GDD items waiting on a decision: the protagonist name (GDD says Damon Cross, build says Eli Carter), the ending (GDD says Station Four with a Phase Two twist, build says the Route 9 bus), the aim control (GDD says click to aim, build uses hold right click), and trademarked names used in the GDD (Umbrella, Raccoon City, R.P.D.)
+- GDD items waiting on a decision: the protagonist name (GDD says Damon Cross, build says Damon Cross), the ending (GDD says Station Four with a Phase Two twist, build says the Route 9 bus), the aim control (GDD says click to aim, build uses hold right click), and trademarked names used in the GDD (Umbrella, Raccoon City, R.P.D.)
 - Energy buster visual is a placeholder. The GDD does not describe it
 - Map-first view from the GDD (the full map is still a picture view with M)
 - Inventory item use from the backpack screen beyond the existing hotkeys

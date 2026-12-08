@@ -40,7 +40,7 @@ const moon = new T.DirectionalLight(0xa9bde8, 0.5);
 moon.position.set(-60, 90, -30);
 scene.add(moon);
 
-// flashlight carried by Eli (follows the camera)
+// flashlight carried by Damon (follows the camera)
 const flashlight = new T.SpotLight(0xfff1cc, 140, 70, 0.42, 0.5, 1.5);
 scene.add(flashlight);
 scene.add(flashlight.target);
@@ -291,7 +291,7 @@ function buildBackdrop() {
   }
 }
 
-// virus-storm rain that follows Eli, plus occasional lightning
+// virus-storm rain that follows Damon, plus occasional lightning
 const RAIN_N = 600, RAIN_BOX = 32, RAIN_TOP = 20;
 const rainPos = new Float32Array(RAIN_N * 6);
 const rainDrops = Array.from({ length: RAIN_N }, () => ({ x: rnd(-RAIN_BOX, RAIN_BOX), y: rnd(0, RAIN_TOP), z: rnd(-RAIN_BOX, RAIN_BOX), v: rnd(16, 24) }));
@@ -326,7 +326,7 @@ function updateWeather(dt) {
   lightningLight.intensity = boltFlash * 1.6;
 }
 
-// virus blast site (GDD hazard): touching it infects Eli until a medkit cures him
+// virus blast site (GDD hazard): touching it infects Damon until a medkit cures him
 const BLAST = { x: 150, z: 92, r: 9 };
 function buildBlastSite() {
   const pit = new T.Mesh(new T.CircleGeometry(BLAST.r, 28), M(0x1a3a14, { emissive: 0x3aff3a, emissiveIntensity: 0.35 }));
@@ -759,13 +759,13 @@ function startChurchCut() {
   clearSub();
   fade(false);
   churchEvents = [
-    { t: 0.2, fn: () => sub('Eli Carter', 'The door gives. Hello? Anybody in here?') },
-    { t: 4.3, fn: () => sub('Eli Carter', 'The pews are shoved over. There is blood on the hymnals.') },
-    { t: 7.2, fn: () => sub('Eli Carter', `Someone scratched into the altar cloth: 'Do not let it sing.'`) },
-    { t: 9.0, fn: () => { noise(0.5, 0.4, 1500); sub('Eli Carter', 'Something moved under that pew...'); } },
-    { t: 9.6, fn: () => { churchCrawlC.group.visible = true; tone(300, 900, 0.3, 0.3, 'square'); sub('Eli Carter', 'Oh God, it is FAST! Get back!'); } },
-    { t: 10.8, fn: () => { churchWalkerC.group.visible = true; churchCop.group.visible = true; sub('Eli Carter', `That one is wearing a deputy's uniform. They are all over the church!`); } },
-    { t: 12.3, fn: () => sub('Eli Carter', 'I have to shoot them. Now!') },
+    { t: 0.2, fn: () => sub('Damon Cross', 'The door gives. Hello? Anybody in here?') },
+    { t: 4.3, fn: () => sub('Damon Cross', 'The pews are shoved over. There is blood on the hymnals.') },
+    { t: 7.2, fn: () => sub('Damon Cross', `Someone scratched into the altar cloth: 'Do not let it sing.'`) },
+    { t: 9.0, fn: () => { noise(0.5, 0.4, 1500); sub('Damon Cross', 'Something moved under that pew...'); } },
+    { t: 9.6, fn: () => { churchCrawlC.group.visible = true; tone(300, 900, 0.3, 0.3, 'square'); sub('Damon Cross', 'Oh God, it is FAST! Get back!'); } },
+    { t: 10.8, fn: () => { churchWalkerC.group.visible = true; churchCop.group.visible = true; sub('Damon Cross', `That one is wearing a deputy's uniform. They are all over the church!`); } },
+    { t: 12.3, fn: () => sub('Damon Cross', 'I have to shoot them. Now!') },
     { t: 13.5, fn: () => endChurchCut() }
   ];
 }
@@ -775,7 +775,7 @@ function updateChurchCut(dt) {
   for (const ev of churchEvents) {
     if (!ev.done && t >= ev.t) { ev.done = true; ev.fn(); }
   }
-  // Eli walks through the doorway, then stands still
+  // Damon walks through the doorway, then stands still
   const walk = clamp((t - 0.5) / 3.5, 0, 1);
   churchEli.group.position.z = lerp(-46, -56, walk);
   animateHuman(churchEli, walk < 1 && t > 0.5 ? 0.8 : 0, dt, 'walk');
@@ -1051,13 +1051,13 @@ function buildCutEvents() {
     { t: 0.3, fn: () => sub('Officer Hale', "Sit back, Carter. You're sleeping this off at the station.") },
     { t: 2.5, fn: () => noise(0.6, 0.25, 1800) },
     { t: 4.0, fn: () => sub('Dispatch (radio)', 'Unit 14, copy. 5150 in transport.') },
-    { t: 5.4, fn: () => sub('Eli Carter', "You don't understand! They're in the water tower, in the church, in Halvorsen's lab... they don't sleep, Hale!") },
+    { t: 5.4, fn: () => sub('Damon Cross', "You don't understand! They're in the water tower, in the church, in Halvorsen's lab... they don't sleep, Hale!") },
     { t: 8.0, fn: () => sub('Officer Hale', 'Sure they are, Carter. Keep your mouth shut.') },
-    { t: 10.2, fn: () => sub('Eli Carter', "Hale... there's something standing in the road.") },
-    { t: 12.4, fn: () => sub('Eli Carter', 'HALE! LOOK OUT!') },
+    { t: 10.2, fn: () => sub('Damon Cross', "Hale... there's something standing in the road.") },
+    { t: 12.4, fn: () => sub('Damon Cross', 'HALE! LOOK OUT!') },
     { t: 13.6, fn: () => { impact(); sub('', '[ IMPACT ]'); } },
-    { t: 15.4, fn: () => sub('Eli Carter', '...Hale? Hale, say something.') },
-    { t: 17.6, fn: () => sub('Eli Carter', 'That radio... the signal never stopped. Can anyone hear me?') },
+    { t: 15.4, fn: () => sub('Damon Cross', '...Hale? Hale, say something.') },
+    { t: 17.6, fn: () => sub('Damon Cross', 'That radio... the signal never stopped. Can anyone hear me?') },
     { t: 19.6, fn: () => { fade(true); clearSub(); } },
     { t: 20.6, fn: () => $('title-card').classList.add('show') },
     { t: 23.6, fn: () => endCut() }
@@ -1366,8 +1366,8 @@ function setupInteractions() {
   interact(56, 50, () => 'Talk to Ray Dunn', () => {
     it.done = true;
     say([
-      ['Ray Dunn', "Hey! Over here, behind the pumps! Those things came up out of the storm drain. You're Eli, right?"],
-      ['Eli Carter', "Let's get you out of here. Take this medkit."],
+      ['Ray Dunn', "Hey! Over here, behind the pumps! Those things came up out of the storm drain. You're Damon, right?"],
+      ['Damon Cross', "Let's get you out of here. Take this medkit."],
       ['Ray Dunn', "Truck's out of gas. I'll follow you to the church. Go, go!"]
     ], () => { S.medkits++; S.reserve += 12; addSurvivor('Ray Dunn'); });
   });
@@ -1429,7 +1429,7 @@ function setupInteractions() {
   }
   // zones
   // trigger just outside the church's south door (the wall itself is solid)
-  // the church door: Eli forces it and the scene plays out inside
+  // the church door: Damon forces it and the scene plays out inside
   const churchDoorIt = interact(-60, -49.5, () => 'Force the church door open', () => {
     if (churchOpened) return;
     churchOpened = true;
@@ -1454,9 +1454,9 @@ function labScene() {
   }
   say([
     ['Dr. Anna Kwon', "Don't shoot! ...Oh. You're not one of them. I'm Dr. Anna Kwon. I was Halvorsen's lead on Project NOCTURNE."],
-    ['Eli Carter', 'The radio in the church. What did you people do?'],
+    ['Damon Cross', 'The radio in the church. What did you people do?'],
     ['Dr. Anna Kwon', "We were trying to make sleep a weapon. Pulse the brainstem, keep people calm under stress. The frequency woke the dead instead. It's broadcasting from the Route 9 relay tower, and it'll cover the county by dawn."],
-    ['Dr. Anna Kwon', "The evacuation bus is parked at the Route 9 turnoff. Get there before the signal does. I'll hold the lab. Go, Eli. Don't stop."]
+    ['Dr. Anna Kwon', "The evacuation bus is parked at the Route 9 turnoff. Get there before the signal does. I'll hold the lab. Go, Damon. Don't stop."]
   ], () => addSurvivor('Dr. Anna Kwon'));
   return true;
 }
@@ -1678,7 +1678,7 @@ function fire() {
     shootRay(o, dir, w.body, w.head);
   }
 }
-// knife: hits the nearest zombie in a short arc in front of Eli
+// knife: hits the nearest zombie in a short arc in front of Damon
 function meleeSwing(w) {
   player.cool = w.cool;
   noise(0.15, 0.4, 2600);
@@ -1779,7 +1779,7 @@ function updateCamera(dt) {
   const tz = player.pos.z + right.z * sh;
   // offset from the look target to the ideal camera spot
   const ox = back.x * dist * Math.cos(p), oy = dist * Math.sin(p), oz = back.z * dist * Math.cos(p);
-  // pull the camera in when a tall wall is between Eli and the camera (raySlab returns a fraction of the offset)
+  // pull the camera in when a tall wall is between Damon and the camera (raySlab returns a fraction of the offset)
   let f = 1;
   for (const s of solids) {
     if (!s.tall) continue;
@@ -2128,7 +2128,7 @@ function renderFullMap() {
     g.fillText(p.name, px + 16, pz + 5);
     g.shadowBlur = 0;
   }
-  // supplies Eli has spotted, outdoor only
+  // supplies Damon has spotted, outdoor only
   const SPOT = { med: '#ff7a7a', food: '#7ee08a', ammo: '#e8c860', shells: '#e88a6a', buster: '#3ef0a0', note: '#f0ecd0', knife: '#c8ced4', gun: '#c8c8c8' };
   for (const p of pickups) {
     if (!p.seen || !p.it || p.it.done || p.it.indoor || !SPOT[p.type]) continue;
