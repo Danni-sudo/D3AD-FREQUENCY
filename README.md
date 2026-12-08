@@ -14,11 +14,11 @@
 | Mouse | Look around (click the game to lock the pointer) |
 | Space | Jump |
 | Shift | Sprint (uses stamina) |
-| Left click | Shoot (raises weapon to aim) |
+| Left click | Shoot (raises weapon to aim). With the knife, stab a zombie in front of you |
 | Right click (hold) | Aim down sights |
-| 1 / 2 | Switch weapon (pistol / shotgun, once the shotgun is found) |
+| 1 / 2 / 3 | Switch weapon (pistol / shotgun / knife, once found) |
 | E | Interact, pick up, advance dialogue. At a door: open it, enter, or leave |
-| Q | Use medkit (+50 health) |
+| Q | Use medkit (+50 health). Also cures the blast-site infection |
 | F | Eat canned food (+35 hunger) |
 | R | Reload |
 | M | Open the full world map |
@@ -55,6 +55,17 @@
 - Pickups: ammo, shotgun shells, pistol, medkits, canned food, and the deputy's backpack
 - Game over and chapter-complete screens
 - Synthesized sound effects (no audio files needed)
+- **Design document pass** (from the Dead Frequency GDD):
+  - **Knife**: short-range melee (press 3). Stabs the nearest zombie in a front arc, 50 damage.
+  - **Clue notes**: 4 readable notes about how the infection began (counter in the HUD as `Clues x/4`). Reading one shows its text.
+  - **Energy buster**: green pickups. For 12 seconds they refill stamina, sprinting does not drain stamina, and movement is faster. A HUD tag shows the time left.
+  - **Virus blast site**: a green pit at the east edge of town. Touching it infects Eli, who slowly loses health until he uses a medkit (Q). An `INFECTED` HUD tag shows while infected.
+  - **Insane people**: masked, cleaver-wielding humans with 90 HP. They spawn in the town and aggro from farther away than walkers.
+  - **Abandoned-house buffers**: five more enterable abandoned houses on the south edge, between the town and the blast site.
+  - **Radio tower** on Route 9, shown on the map.
+  - **Mountains and trees** on the horizon, drawn without fog.
+  - **Virus-storm weather**: night rain that follows Eli and occasional lightning.
+  - **Map markers**: the world map (M) and the minimap show the blast site, the radio tower, and supplies Eli has spotted within 25 units.
 
 ## Entry URIs
 | Path | Description |
@@ -75,6 +86,9 @@
 - Full survivor companions following the player
 - Enterable church and lab (currently exterior only)
 - Interior-specific zombie spawns beyond the layout defaults (not tuned)
+- GDD items waiting on a decision: the protagonist name (GDD says Damon Cross, build says Eli Carter), the ending (GDD says Station Four with a Phase Two twist, build says the Route 9 bus), the aim control (GDD says click to aim, build uses hold right click), and trademarked names used in the GDD (Umbrella, Raccoon City, R.P.D.)
+- Energy buster visual is a placeholder. The GDD does not describe it
+- Map-first view from the GDD (the full map is still a picture view with M)
 - Inventory item use from the backpack screen beyond the existing hotkeys
 - Background music and voice acting
 
@@ -88,4 +102,4 @@
 - **Platform**: Cloudflare Pages (static `dist/` plus a Hono Worker for `/api/*`)
 - **Status**: Development build running in the sandbox on port 3000. Not yet deployed. Deploy target (Genspark-hosted or the user's own Cloudflare account) is still undecided.
 - **Tech Stack**: Hono, Vite, Wrangler, Three.js 0.160
-- **Last Updated**: 2026-12-04 (doors, interiors, and enterable buildings added)
+- **Last Updated**: 2026-12-08 (GDD pass: knife, clue notes, energy buster, blast-site infection, insane enemies, radio tower, storm, backdrop)

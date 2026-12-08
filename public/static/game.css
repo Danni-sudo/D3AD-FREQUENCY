@@ -395,3 +395,24 @@ kbd {
   padding: 6px 0;
   font-size: 15px;
 }
+
+/* GDD status tags: infection (blast site) and energy buster */
+#status-tags {
+  position: absolute;
+  bottom: 60px;
+  left: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 0;
+}
+.tag {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  padding: 4px 8px;
+  border: 1px solid;
+  background: rgba(0, 0, 0, 0.6);
+  text-shadow: 0 0 4px #000;
+}
+.tag-bad { color: #7dff5a; border-color: #3f9a2a; }
+.tag-good { color: #3ef0a0; border-color: #1f8a5a; }

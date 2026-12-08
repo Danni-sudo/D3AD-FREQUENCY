@@ -278,6 +278,85 @@ function lamp(x, z, lit, parent = world, intensity = 16) {
 }
 const lampLights = [];
 
+// ---------------------------------------------------------------- virus storm, backdrop, blast site
+// distant mountains (GDD: the only beautiful things are the mountains and trees); fog off so they stay visible
+function buildBackdrop() {
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * PI * 2 + rnd(-0.05, 0.05);
+    const R = rnd(205, 240);
+    const h = rnd(55, 110), r = rnd(30, 55);
+    const m = new T.Mesh(new T.ConeGeometry(r, h, 6 + Math.floor(rnd(0, 3))), M(i % 3 ? 0x1c2c31 : 0x243a3c, { fog: false }));
+    m.position.set(Math.cos(a) * R, h / 2 - 4, Math.sin(a) * R);
+    world.add(m);
+  }
+}
+
+// virus-storm rain that follows Eli, plus occasional lightning
+const RAIN_N = 600, RAIN_BOX = 32, RAIN_TOP = 20;
+const rainPos = new Float32Array(RAIN_N * 6);
+const rainDrops = Array.from({ length: RAIN_N }, () => ({ x: rnd(-RAIN_BOX, RAIN_BOX), y: rnd(0, RAIN_TOP), z: rnd(-RAIN_BOX, RAIN_BOX), v: rnd(16, 24) }));
+const rainGeo = new T.BufferGeometry();
+rainGeo.setAttribute('position', new T.BufferAttribute(rainPos, 3));
+const rain = new T.LineSegments(rainGeo, new T.LineBasicMaterial({ color: 0x9fb4c8, transparent: true, opacity: 0.32 }));
+rain.frustumCulled = false;
+rain.visible = false;
+scene.add(rain);
+const lightningLight = new T.HemisphereLight(0xc4d4ff, 0x0b0d08, 0);
+scene.add(lightningLight);
+let boltT = rnd(8, 14);
+let boltFlash = 0;
+const wrapBox = (v) => ((((v + RAIN_BOX) % (2 * RAIN_BOX)) + 2 * RAIN_BOX) % (2 * RAIN_BOX)) - RAIN_BOX;
+function updateWeather(dt) {
+  rain.visible = state === 'play';
+  if (!rain.visible) { lightningLight.intensity = 0; return; }
+  const px = player.pos.x, pz = player.pos.z;
+  for (let i = 0; i < RAIN_N; i++) {
+    const d = rainDrops[i];
+    d.y -= d.v * dt;
+    if (d.y < 0) d.y += RAIN_TOP;
+    const x = px + wrapBox(d.x - px), z = pz + wrapBox(d.z - pz);
+    const o = i * 6;
+    rainPos[o] = x; rainPos[o + 1] = d.y + 0.9; rainPos[o + 2] = z;
+    rainPos[o + 3] = x - 0.1; rainPos[o + 4] = d.y; rainPos[o + 5] = z - 0.05;
+  }
+  rainGeo.attributes.position.needsUpdate = true;
+  boltT -= dt;
+  if (boltT <= 0) { boltT = rnd(9, 18); boltFlash = 1; noise(1.4, 0.5, 260); }
+  boltFlash = Math.max(0, boltFlash - dt * 3);
+  lightningLight.intensity = boltFlash * 1.6;
+}
+
+// virus blast site (GDD hazard): touching it infects Eli until a medkit cures him
+const BLAST = { x: 150, z: 92, r: 9 };
+function buildBlastSite() {
+  const pit = new T.Mesh(new T.CircleGeometry(BLAST.r, 28), M(0x1a3a14, { emissive: 0x3aff3a, emissiveIntensity: 0.35 }));
+  pit.rotation.x = -PI / 2;
+  pit.position.set(BLAST.x, 0.06, BLAST.z);
+  world.add(pit);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * PI * 2;
+    mk(rnd(1.2, 2.2), rnd(0.4, 1.0), rnd(1.0, 1.8), 0x2b2a26, world, BLAST.x + Math.cos(a) * 9.5, 0.3, BLAST.z + Math.sin(a) * 9.5);
+  }
+  mk(1.2, 1.6, 1.2, 0x5a6a3a, world, BLAST.x, 0.8, BLAST.z, { emissive: 0x3aff3a, emissiveIntensity: 0.6 });
+}
+// Route 9 radio tower: the signal source, shown on the map
+const TOWER = { x: 62, z: -124 };
+function buildRadioTower() {
+  wall(TOWER.x, TOWER.z, 2.4, 2.4, 1, 0x4a4f55);
+  for (const [dx, dz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) {
+    mk(0.18, 22, 0.18, 0x8a9096, world, TOWER.x + dx, 11, TOWER.z + dz);
+  }
+  for (const y of [6, 12, 18]) mk(2.2, 0.12, 2.2, 0x8a9096, world, TOWER.x, y, TOWER.z);
+  mk(0.28, 0.28, 0.28, 0xff3030, world, TOWER.x, 22.3, TOWER.z, { emissive: 0xff2020, emissiveIntensity: 1.5 });
+}
+function blastZone() {
+  if (S.infected) return false;
+  S.infected = true;
+  tone(90, 40, 0.8, 0.4, 'sawtooth');
+  toast('You touched the blast site. You are infected. A medkit (Q) cures it.', 6000);
+  return true;
+}
+
 // ---------------------------------------------------------------- enterable buildings
 // Every house, shop and civic building is a shell with one door, facing a street.
 // side = +1 puts the door on the +z face, -1 on the -z face. Local frame used by lbox():
@@ -838,6 +917,11 @@ function buildTown() {
   labDoor = wall(-120, -132, 8, 1.5, 4, 0x3a4048, world, { emissive: 0x0a1a2a, emissiveIntensity: 0.4 });
   mk(0.4, 0.8, 0.2, 0x3ee08a, world, -116.5, 2.2, -131.2, { emissive: 0x3ee08a, emissiveIntensity: 1 });
 
+  buildRadioTower();
+  // abandoned houses on the south edge: buffer buildings between the town and the blast site (GDD)
+  [[-150, 92], [-100, 95], [-40, 92], [15, 95], [110, 94]].forEach(([x, z], i) => {
+    house(x, z, 12, 10, 7, 0x5f5a50, HOUSE_NAMES[i % HOUSE_NAMES.length]);
+  });
   // houses
   const houses = [
     [-130, 15, 14, 12, 7, 0x6b5c4c], [-150, 55, 12, 12, 8, 0x7a6a5a],
@@ -1059,15 +1143,24 @@ const S = {
   ammo: 0, reserve: 0, hp: 100, hunger: 100, stamina: 100,
   medkits: 1, food: 2, reloading: 0, alive: true,
   hasGun: false, hasBackpack: false,
-  weapon: null, hasShotgun: false, sgClip: 0, shells: 0
+  weapon: null, hasShotgun: false, sgClip: 0, shells: 0,
+  hasKnife: false, infected: false, busterT: 0, clues: 0
 };
+// clue notes: how the infection spread (GDD collectible)
+const CLUES = [
+  'Lab memo: "NOCTURNE pulse trials. Subjects report no sleep for 72 hours. Keep the 03:00 runs quiet."',
+  'Torn page: "The containment vent failed at 03:12. The fog came in off the reservoir before anyone sealed it."',
+  'Shift log: "Subject 7 bit a guard at the water plant. The guard stood back up. Nobody wrote the next line."',
+  'Scratched note: "It did not start in the lab. It started at the blast site. Ask for the wind logs."'
+];
 const SHELLS_CAP = 24;
 // the deputy's backpack: 10 inventory slots and 120 rounds; without it 4 slots and 36 rounds
 const slotCap = () => (S.hasBackpack ? 10 : 4);
 const slotsUsed = () => S.medkits + S.food + (S.hasShotgun ? 1 : 0);
 const WEAPONS = {
   pistol: { name: 'PISTOL', clip: 'ammo', res: 'reserve', clipMax: 12, cool: 0.3, pellets: 1, spread: 0.03, aimSpread: 0.004, body: 30, head: 80, reloadT: 1.2 },
-  shotgun: { name: 'SHOTGUN', clip: 'sgClip', res: 'shells', clipMax: 6, cool: 0.9, pellets: 8, spread: 0.09, aimSpread: 0.045, body: 22, head: 60, reloadT: 1.8 }
+  shotgun: { name: 'SHOTGUN', clip: 'sgClip', res: 'shells', clipMax: 6, cool: 0.9, pellets: 8, spread: 0.09, aimSpread: 0.045, body: 22, head: 60, reloadT: 1.8 },
+  knife: { name: 'KNIFE', melee: true, cool: 0.55, range: 2.1, dmg: 50 }
 };
 const ammoCap = () => (S.hasBackpack ? 120 : 36);
 const P = START;
@@ -1100,15 +1193,17 @@ player.gunMesh = mk(0.09, 0.12, 0.42, 0x161616, player.model.armR, 0, -0.66, 0.2
 player.gunMesh.visible = false;
 player.shotMesh = mk(0.12, 0.14, 0.9, 0x3a2a1a, player.model.armR, 0, -0.66, 0.3);
 player.shotMesh.visible = false;
+player.knifeMesh = mk(0.05, 0.02, 0.3, 0xc8ced4, player.model.armR, 0, -0.66, 0.2);
+player.knifeMesh.visible = false;
 world.add(player.model.group);
 
 // ---------------------------------------------------------------- UI helpers
-function toast(msg) {
+function toast(msg, ms = 3500) {
   const d = document.createElement('div');
   d.className = 'toast';
   d.textContent = msg;
   $('toasts').appendChild(d);
-  setTimeout(() => d.remove(), 3500);
+  setTimeout(() => d.remove(), ms);
 }
 function say(lines, onEnd) {
   dlgQueue = lines.slice();
@@ -1163,8 +1258,9 @@ function updateHUD() {
   $('stam-fill').style.width = clamp(S.stamina, 0, 100) + '%';
   const wp = WEAPONS[S.weapon];
   $('wpn-name').textContent = wp ? wp.name : 'NO WEAPON';
-  $('ammo-clip').textContent = wp ? S[wp.clip] : '--';
-  $('ammo-res').textContent = wp ? S[wp.res] : 0;
+  const gun = wp && !wp.melee;
+  $('ammo-clip').textContent = gun ? S[wp.clip] : '--';
+  $('ammo-res').textContent = gun ? S[wp.res] : '--';
   $('ammo').style.opacity = wp ? '1' : '0.4';
   $('inv-slots').textContent = `${slotsUsed()}/${slotCap()}`;
   $('inv-gun').textContent = wp ? wp.name : 'NONE';
@@ -1173,6 +1269,10 @@ function updateHUD() {
   $('inv-food').textContent = S.food;
   $('inv-key').textContent = S.hasKey ? 'YES' : 'NO';
   $('inv-fuse').textContent = S.hasFuse ? 'YES' : 'NO';
+  $('inv-clues').textContent = `${S.clues}/${CLUES.length}`;
+  $('infect-tag').hidden = !S.infected;
+  $('boost-tag').hidden = S.busterT <= 0;
+  $('boost-tag').textContent = `ENERGY BUSTER ${Math.ceil(S.busterT)}s`;
   $('surv-n').textContent = S.survivors;
   const o = objective();
   const d = Math.round(Math.hypot(o.target.x - player.pos.x, o.target.z - player.pos.z));
@@ -1202,6 +1302,13 @@ function pickupVisual(x, z, type, y = 0.5) {
   } else if (type === 'bag') {
     mk(0.5, 0.6, 0.3, 0x3c5a2c, g, 0, 0, 0, { emissive: 0x3c5a2c, emissiveIntensity: 0.5 });
     mk(0.3, 0.14, 0.06, 0x7a8a5a, g, 0, 0.15, 0.18);
+  } else if (type === 'buster') {
+    g.add(new T.Mesh(new T.CylinderGeometry(0.12, 0.12, 0.42, 8), M(0x3ef0a0, { emissive: 0x1a9a60, emissiveIntensity: 0.9 })));
+  } else if (type === 'note') {
+    mk(0.36, 0.02, 0.44, 0xe8e0c8, g, 0, 0, 0, { emissive: 0xe8e0c8, emissiveIntensity: 0.3 });
+  } else if (type === 'knife') {
+    mk(0.06, 0.03, 0.36, 0xc8ced4, g, 0, 0, 0, { emissive: 0xc8ced4, emissiveIntensity: 0.4 });
+    mk(0.08, 0.05, 0.12, 0x2a2a2a, g, 0, 0, -0.22);
   } else if (type === 'gun') {
     mk(0.5, 0.14, 0.2, 0x9aa3ad, g, 0, 0, 0, { emissive: 0x9aa3ad, emissiveIntensity: 0.4 });
     mk(0.14, 0.26, 0.14, 0x2a2a2a, g, 0.12, -0.18, 0);
@@ -1209,7 +1316,7 @@ function pickupVisual(x, z, type, y = 0.5) {
     const col = { ammo: 0xd9b84a, shells: 0xb8323a, key: 0x3b7bd8, fuse: 0xe07a2a }[type];
     mk(0.4, 0.2, 0.3, col, g, 0, 0, 0, { emissive: col, emissiveIntensity: 0.6 });
   }
-  pickups.push({ g, base: y });
+  pickups.push({ g, base: y, type, seen: false });
   return g;
 }
 // onGet may return false to leave the pickup on the ground (e.g. bag is full)
@@ -1297,6 +1404,29 @@ function setupInteractions() {
   for (let i = 0; i < 4; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'med', 'Take medkit', () => { if (!bagRoom()) return false; S.medkits++; toast('Medkit acquired'); }); }
   for (let i = 0; i < 5; i++) { const p = freeSpot(true, 15); if (p) addPickup(p.x, p.z, 'food', 'Take canned food', () => { if (!bagRoom()) return false; S.food++; toast('Canned food acquired'); }); }
 
+  // the knife: short-range melee weapon
+  addPickup(-3, 46, 'knife', 'Take the knife', () => {
+    S.hasKnife = true;
+    switchWeapon('knife');
+    toast('Knife found. Press 3 to equip. Left click to stab.');
+  }, 0.4);
+  // clue notes: how the infection spread
+  for (let i = 0; i < CLUES.length; i++) {
+    const p = freeSpot(true, 30);
+    if (p) addPickup(p.x, p.z, 'note', 'Read clue', () => {
+      S.clues++;
+      toast(`Clue ${S.clues}/${CLUES.length}: ${CLUES[i]}`, 9000);
+    }, 0.3);
+  }
+  // energy busters: stamina refill and speed for 12 seconds
+  for (let i = 0; i < 2; i++) {
+    const p = freeSpot(true, 15);
+    if (p) addPickup(p.x, p.z, 'buster', 'Take energy buster', () => {
+      S.busterT = 12;
+      S.stamina = 100;
+      toast('Energy buster: stamina full, faster for 12 seconds.');
+    });
+  }
   // zones
   // trigger just outside the church's south door (the wall itself is solid)
   // the church door: Eli forces it and the scene plays out inside
@@ -1313,6 +1443,7 @@ function setupInteractions() {
   }, { range: 3 });
   zones.push({ x: -120, z: -122, r: 4, once: true, fn: labScene });
   zones.push({ x: OBJ.evac.x, z: OBJ.evac.z, r: 6, once: false, fn: evacZone });
+  zones.push({ x: BLAST.x, z: BLAST.z, r: BLAST.r, once: false, fn: blastZone });
 }
 
 function labScene() {
@@ -1355,6 +1486,14 @@ function evacZone() {
 // ---------------------------------------------------------------- zombies
 // zombie kinds: walker (shambler), crawler (fast, low, 40 hp), cop (walker carrying the deputy's backpack)
 function makeZombie(kind) {
+  if (kind === 'insane') {
+    // masked, cleaver-wielding human (GDD: insane people)
+    const i = makeHuman({ zombie: true, skin: 0xb9a48a, shirt: 0x2a2a2e, pants: 0x1a1a1e, hair: 0x101010 });
+    mk(0.3, 0.36, 0.04, 0xe6e2d6, i.head, 0, 0, 0.17);      // pale mask
+    mk(0.05, 0.3, 0.16, 0xc3c9d0, i.armR, 0, -0.92, 0.12);  // cleaver
+    i.kind = kind;
+    return i;
+  }
   if (kind === 'crawler') {
     const c = makeHuman({ zombie: true, skin: 0x7d8f5e, shirt: 0x3a2e28, pants: 0x1b1f25, hair: 0x101010 });
     c.body.rotation.x = 1.2;            // hunched forward, running low
@@ -1378,10 +1517,10 @@ function spawnZombie(x, z, aggro = false, kind = 'walker') {
   const h = makeZombie(kind);
   h.group.position.set(x, 0, z);
   world.add(h.group);
-  const crawl = kind === 'crawler';
+  const crawl = kind === 'crawler', insane = kind === 'insane';
   zombies.push({
-    ...h, g: h.group, hp: crawl ? 40 : 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
-    speed: crawl ? rnd(2.6, 3.0) : rnd(1.1, 1.7), dmg: crawl ? 8 : 6, wanderT: rnd(0, 3), wdir: rnd(0, 6.28),
+    ...h, g: h.group, hp: crawl ? 40 : insane ? 90 : 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
+    speed: crawl ? rnd(2.6, 3.0) : insane ? rnd(2.3, 2.7) : rnd(1.1, 1.7), dmg: crawl ? 8 : insane ? 14 : 6, wanderT: rnd(0, 3), wdir: rnd(0, 6.28),
     loot: kind === 'cop'
   });
   return zombies[zombies.length - 1];
@@ -1410,7 +1549,7 @@ function updateZombies(dt) {
     const pos = z.g.position;
     const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z;
     const d = Math.hypot(dx, dz);
-    if (!z.aggro && d < 17) z.aggro = true;
+    if (!z.aggro && d < (z.kind === 'insane' ? 26 : 17)) z.aggro = true;
     if (z.aggro && d > 55) z.aggro = false;
     let amt = 0, reach = false;
     if (dlgActive || !S.alive) {
@@ -1514,6 +1653,7 @@ function fire() {
     toast('You have no weapon. Find one.');
     return;
   }
+  if (w.melee) { meleeSwing(w); return; }
   if (S[w.clip] <= 0) {
     player.cool = 0.4;
     tone(900, 800, 0.05, 0.05, 'square');
@@ -1538,8 +1678,36 @@ function fire() {
     shootRay(o, dir, w.body, w.head);
   }
 }
+// knife: hits the nearest zombie in a short arc in front of Eli
+function meleeSwing(w) {
+  player.cool = w.cool;
+  noise(0.15, 0.4, 2600);
+  shakeT = 0.06;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  let best = null, bd = Infinity;
+  for (const z of zombies) {
+    if (z.dead || z.gone) continue;
+    const dx = z.g.position.x - player.pos.x, dz = z.g.position.z - player.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > w.range || d < 1e-3) continue;
+    if ((dx * fx + dz * fz) / d < 0.5) continue; // outside the ~60 degree arc
+    if (d < bd) { bd = d; best = z; }
+  }
+  if (!best) return;
+  best.hp -= w.dmg;
+  best.stagger = 0.4;
+  best.aggro = true;
+  burst(best.g.position.x, 1.2, best.g.position.z, 0x7a0a08, 10, 2.5);
+  if (best.hp <= 0) {
+    best.dead = true;
+    best.deadT = 0;
+    S.kills++;
+    if (best.loot) dropCopBag(best);
+  }
+}
 function reload() {
   const w = WEAPONS[S.weapon];
+  if (w && w.melee) return;
   if (!w || S.reloading > 0 || S[w.clip] >= w.clipMax || S[w.res] <= 0) return;
   S.reloading = w.reloadT;
   tone(400, 700, 0.15, 0.1, 'square');
@@ -1547,10 +1715,12 @@ function reload() {
 function switchWeapon(name) {
   if (name === 'pistol' && !S.hasGun) { toast('You have no pistol yet.'); return; }
   if (name === 'shotgun' && !S.hasShotgun) { toast('You have no shotgun yet.'); return; }
+  if (name === 'knife' && !S.hasKnife) { toast('You have no knife yet.'); return; }
   if (S.weapon !== name) S.reloading = 0;
   S.weapon = name;
   player.gunMesh.visible = name === 'pistol';
   player.shotMesh.visible = name === 'shotgun';
+  player.knifeMesh.visible = name === 'knife';
   toast(`Equipped: ${WEAPONS[name].name}`);
 }
 
@@ -1568,12 +1738,13 @@ function updatePlayer(dt) {
   if (moving) { mx /= len; mz /= len; }
   player.aiming = aimHeld;
   const sprinting = moving && keys.ShiftLeft && !player.aiming && S.stamina > 3;
-  const speed = player.aiming ? 1.3 : sprinting ? 6.2 : 3.1;
+  const boost = S.busterT > 0;
+  const speed = player.aiming ? 1.3 : sprinting ? (boost ? 8.4 : 6.2) : (boost ? 4.2 : 3.1);
   if (moving) {
     player.pos.x += mx * speed * dt;
     player.pos.z += mz * speed * dt;
   }
-  if (sprinting) S.stamina -= 26 * dt;
+  if (sprinting) { if (!boost) S.stamina -= 26 * dt; }
   else S.stamina += (player.aiming ? 12 : 16) * dt;
   S.stamina = clamp(S.stamina, 0, 100);
 
@@ -1651,10 +1822,11 @@ function updateGame(dt) {
     else useNearest();
   }
   if (queue.has('KeyQ') && !dlgActive) {
-    if (S.medkits > 0 && S.hp < 100) {
+    if (S.medkits > 0 && (S.hp < 100 || S.infected)) {
       S.medkits--;
       S.hp = Math.min(100, S.hp + 50);
-      toast('Used medkit: +50 health');
+      if (S.infected) { S.infected = false; toast('Medkit used: infection cured, +50 health'); }
+      else toast('Used medkit: +50 health');
     } else if (S.hp >= 100) toast('Health is already full.');
     else toast('No medkits.');
   }
@@ -1686,6 +1858,8 @@ function updateGame(dt) {
   // hunger and starvation
   S.hunger = Math.max(0, S.hunger - 0.22 * dt);
   if (S.hunger <= 0) hurtPlayer(1.5 * dt);
+  S.busterT = Math.max(0, S.busterT - dt);
+  if (S.infected && S.alive) { S.hp = Math.max(0, S.hp - 1.5 * dt); if (S.hp <= 0) die(); }
   dmgFlash = Math.max(0, dmgFlash - dt * 1.5);
 
   if (!dlgActive) {
@@ -1699,7 +1873,8 @@ function updateGame(dt) {
           const a = rnd(0, 2 * PI), R = rnd(40, 70);
           const x = player.pos.x + Math.cos(a) * R, z = player.pos.z + Math.sin(a) * R;
           if (Math.abs(x) < 185 && Math.abs(z) < 180 && !blocked(x, z, 1.2) && !inLab(x, z) && !inChurch(x, z) && !inBuilding(x, z, 1)) {
-            spawnZombie(x, z, false, Math.random() < 0.25 ? 'crawler' : 'walker');
+            const r = Math.random();
+            spawnZombie(x, z, false, r < 0.25 ? 'crawler' : r < 0.4 ? 'insane' : 'walker');
             break;
           }
         }
@@ -1890,6 +2065,8 @@ function drawBase() {
 // points of interest, shown on both maps; the objective matches by coordinates
 const POIS = [
   { name: 'Crash site (pistol)', x: 6, z: 42, color: '#c8c8c8' },
+  { name: 'Virus blast site (hazard)', x: BLAST.x, z: BLAST.z, color: '#7dff5a' },
+  { name: 'Radio tower (signal)', x: TOWER.x, z: TOWER.z, color: '#ff6a5a' },
   { name: "St. Brigid's Church (shelter)", x: OBJ.church.x, z: OBJ.church.z, color: '#e8e2d0' },
   { name: "Sheriff's Office (keycard)", x: OBJ.sheriff.x, z: OBJ.sheriff.z, color: '#4a7ad8' },
   { name: 'Water Plant (fuse)', x: OBJ.water.x, z: OBJ.water.z, color: '#5fd0d8' },
@@ -1950,6 +2127,13 @@ function renderFullMap() {
     g.shadowBlur = 4;
     g.fillText(p.name, px + 16, pz + 5);
     g.shadowBlur = 0;
+  }
+  // supplies Eli has spotted, outdoor only
+  const SPOT = { med: '#ff7a7a', food: '#7ee08a', ammo: '#e8c860', shells: '#e88a6a', buster: '#3ef0a0', note: '#f0ecd0', knife: '#c8ced4', gun: '#c8c8c8' };
+  for (const p of pickups) {
+    if (!p.seen || !p.it || p.it.done || p.it.indoor || !SPOT[p.type]) continue;
+    g.fillStyle = SPOT[p.type];
+    g.beginPath(); g.arc(toMapX(p.g.position.x), toMapZ(p.g.position.z), 4, 0, Math.PI * 2); g.fill();
   }
   // zombies sensed nearby
   g.fillStyle = '#ff3b2e';
@@ -2048,6 +2232,7 @@ window.addEventListener('keydown', (e) => {
   if (state === 'play' && !e.repeat) {
     if (e.code === 'Digit1') { switchWeapon('pistol'); return; }
     if (e.code === 'Digit2') { switchWeapon('shotgun'); return; }
+    if (e.code === 'Digit3') { switchWeapon('knife'); return; }
     if (e.code === 'KeyM') { toggleUI('map'); return; }
     if (e.code === 'Tab') { toggleUI('bag'); return; }
     if (e.code === 'Escape' && uiMode) { closeUI(); return; }
@@ -2089,13 +2274,15 @@ $('btn-retry').addEventListener('click', () => location.reload());
 $('btn-again').addEventListener('click', () => location.reload());
 
 // ---------------------------------------------------------------- setup + loop
+buildBackdrop();
+buildBlastSite();
 buildTown();
 buildCutscene();
 buildChurchCut();
 setupInteractions();
 for (let i = 0; i < 22; i++) {
   const p = freeSpot(false, 30);
-  if (p) spawnZombie(p.x, p.z, false);
+  if (p) spawnZombie(p.x, p.z, false, i < 5 ? 'insane' : 'walker');
 }
 // gas station horde
 for (const [x, z] of [[46, 47], [54, 44], [60, 46], [42, 52]]) spawnZombie(x, z, false);
@@ -2109,7 +2296,7 @@ window.__df = {
   get paused() { return paused; },
   get busy() { return doorBusy; },
   player, S, buildings, zombies, pickups,
-  useNearest, nearestLabel, interactables, setPaused: (v) => { paused = v; }
+  useNearest, nearestLabel, interactables, fire, setPaused: (v) => { paused = v; }
 };
 
 let last = performance.now();
@@ -2131,11 +2318,13 @@ function frame(now) {
     else updateCamera(dt);
     // keep the flashlight and pickups alive while paused
     for (const p of pickups) {
+      if (!p.seen && Math.hypot(p.g.position.x - player.pos.x, p.g.position.z - player.pos.z) < 25) p.seen = true;
       p.g.position.y = p.base + Math.sin(now / 300 + p.base * 7) * 0.08;
       if (p.it) p.g.visible = !p.it.done && (!p.it.indoor || indoorB === p.it.indoor);
     }
   }
   if (state === 'play' || state === 'cut' || state === 'churchcut') updateParticles(dt);
+  updateWeather(dt);
   if (state === 'play') {
     // muzzle flash decay
     muzzle.intensity = Math.max(0, muzzle.intensity - dt * 40);
