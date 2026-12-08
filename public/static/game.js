@@ -956,10 +956,10 @@ function buildTown() {
     placed++;
   }
 
-  // evacuation point on Route 9
+  // Station Four on Route 9: the escape point (GDD goal object)
   mk(12, 0.05, 12, 0x2d6b3a, world, 130, 0.03, -140, { emissive: 0x1a4a22, emissiveIntensity: 0.6 });
-  mk(4, 2.6, 9, 0xd9a520, world, 130, 1.3, -136);
-  mk(3.6, 0.5, 0.1, 0x111111, world, 130, 3.2, -131.4);
+  mk(7, 3.4, 5, 0x4a4f55, world, 130, 1.7, -137);         // Station Four shelter
+  mk(5.6, 0.7, 0.12, 0x1d6b3a, world, 130, 3.8, -134.4, { emissive: 0x3ec070, emissiveIntensity: 0.7 }); // sign
   const evacLight = new T.PointLight(0x9fffb0, 10, 30, 2);
   evacLight.position.set(130, 6, -140);
   world.add(evacLight);
@@ -1178,6 +1178,7 @@ let dlgOnEnd = null;
 let dmgFlash = 0;
 let shakeT = 0;
 let evacHinted = false;
+let stationArrived = false;
 let labOpen = false;
 let respawnT = 0;
 let aimHeld = false;
@@ -1233,7 +1234,7 @@ function addSurvivor(name) {
 
 const OBJ = {
   church: { x: -60, z: -48 }, sheriff: { x: -24, z: 52 }, water: { x: 110, z: -48 },
-  lab: { x: -120, z: -132 }, evac: { x: 130, z: -140 }
+  lab: { x: -120, z: -132 }, station: { x: 130, z: -140 }
 };
 function objective() {
   switch (S.stage) {
@@ -1247,7 +1248,7 @@ function objective() {
       };
     }
     case 2: return { text: 'Break into the Halvorsen Lab on Route 9 (west) and find out what they did.', target: OBJ.lab };
-    default: return { text: "Get to the Route 9 evacuation bus before the signal reaches the county.", target: OBJ.evac };
+    default: return { text: 'Get to Station Four at the far end of Route 9 before the signal reaches the county.', target: OBJ.station };
   }
 }
 function setStageObjective() { /* objective text is refreshed each frame */ }
@@ -1284,6 +1285,32 @@ function updateHUD() {
 }
 
 // ---------------------------------------------------------------- interactions
+// energy buster: blue battery cell with dark metal caps and a blue glow (GDD page 14 reference)
+let busterTex = null;
+function busterHaloTex() {
+  if (busterTex) return busterTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  busterTex = new T.CanvasTexture(c);
+  return busterTex;
+}
+function buildBusterVisual(g) {
+  g.rotation.z = 0.35;
+  g.add(new T.Mesh(new T.CylinderGeometry(0.11, 0.11, 0.3, 14), M(0x2f7bff, { emissive: 0x1a5cff, emissiveIntensity: 1.6, transparent: true, opacity: 0.9 })));
+  for (const y of [0.2, -0.2]) {
+    const cap = new T.Mesh(new T.CylinderGeometry(0.14, 0.14, 0.08, 14), M(0x2a2e33, { metalness: 0.6 }));
+    cap.position.y = y;
+    g.add(cap);
+  }
+  const halo = new T.Sprite(new T.SpriteMaterial({ map: busterHaloTex(), color: 0x3c8cff, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+  halo.scale.set(1.3, 1.3, 1);
+  g.add(halo);
+}
 function interact(x, z, label, use, opts = {}) {
   const it = { x, z, label, use, range: opts.range || 2.2, done: false, cond: opts.cond || null, priority: !!opts.priority };
   interactables.push(it);
@@ -1303,7 +1330,7 @@ function pickupVisual(x, z, type, y = 0.5) {
     mk(0.5, 0.6, 0.3, 0x3c5a2c, g, 0, 0, 0, { emissive: 0x3c5a2c, emissiveIntensity: 0.5 });
     mk(0.3, 0.14, 0.06, 0x7a8a5a, g, 0, 0.15, 0.18);
   } else if (type === 'buster') {
-    g.add(new T.Mesh(new T.CylinderGeometry(0.12, 0.12, 0.42, 8), M(0x3ef0a0, { emissive: 0x1a9a60, emissiveIntensity: 0.9 })));
+    buildBusterVisual(g);
   } else if (type === 'note') {
     mk(0.36, 0.02, 0.44, 0xe8e0c8, g, 0, 0, 0, { emissive: 0xe8e0c8, emissiveIntensity: 0.3 });
   } else if (type === 'knife') {
@@ -1442,7 +1469,7 @@ function setupInteractions() {
     startChurchCut();
   }, { range: 3 });
   zones.push({ x: -120, z: -122, r: 4, once: true, fn: labScene });
-  zones.push({ x: OBJ.evac.x, z: OBJ.evac.z, r: 6, once: false, fn: evacZone });
+  zones.push({ x: OBJ.station.x, z: OBJ.station.z, r: 6, once: false, fn: evacZone });
   zones.push({ x: BLAST.x, z: BLAST.z, r: BLAST.r, once: false, fn: blastZone });
 }
 
@@ -1456,7 +1483,7 @@ function labScene() {
     ['Dr. Anna Kwon', "Don't shoot! ...Oh. You're not one of them. I'm Dr. Anna Kwon. I was Halvorsen's lead on Project NOCTURNE."],
     ['Damon Cross', 'The radio in the church. What did you people do?'],
     ['Dr. Anna Kwon', "We were trying to make sleep a weapon. Pulse the brainstem, keep people calm under stress. The frequency woke the dead instead. It's broadcasting from the Route 9 relay tower, and it'll cover the county by dawn."],
-    ['Dr. Anna Kwon', "The evacuation bus is parked at the Route 9 turnoff. Get there before the signal does. I'll hold the lab. Go, Damon. Don't stop."]
+    ['Dr. Anna Kwon', "Station Four is at the far end of Route 9, past the radio tower. Get there before the signal does. I'll hold the lab. Go, Damon. Don't stop."]
   ], () => addSurvivor('Dr. Anna Kwon'));
   return true;
 }
@@ -1475,11 +1502,20 @@ function evacZone() {
   if (S.stage < 3) {
     if (!evacHinted) {
       evacHinted = true;
-      toast('The bus is still empty. Dr. Kwon said to find her first.');
+      toast('Station Four is still dark. Dr. Kwon said to find her first.');
     }
     return false;
   }
-  win();
+  if (stationArrived) return false;
+  stationArrived = true;
+  // GDD Phase Two twist: the enemies belong to another experiment, learned on arrival
+  say([
+    ['Damon Cross', 'Station Four. The lights are on. Someone is still running this place.'],
+    ['Recorded Voice', 'Phase One was containment. If you are hearing this, the blast was never the end of the test.'],
+    ['Recorded Voice', 'The masked ones were not an accident. They are the second group, the control. Phase Two is already in the county.'],
+    ['Damon Cross', 'They were testing all of us. The whole town.'],
+    ['Recorded Voice', 'Phase Two begins at dawn.']
+  ], () => win());
   return true;
 }
 
@@ -2072,7 +2108,7 @@ const POIS = [
   { name: 'Water Plant (fuse)', x: OBJ.water.x, z: OBJ.water.z, color: '#5fd0d8' },
   { name: 'Gas Station (Ray)', x: 56, z: 50, color: '#db5a3a' },
   { name: 'Halvorsen Lab (Route 9)', x: OBJ.lab.x, z: OBJ.lab.z, color: '#7ad08a' },
-  { name: 'Evacuation bus', x: OBJ.evac.x, z: OBJ.evac.z, color: '#9fffb0' }
+  { name: 'Station Four (escape)', x: OBJ.station.x, z: OBJ.station.z, color: '#9fffb0' }
 ];
 
 // ---- full world map (M)
@@ -2129,7 +2165,7 @@ function renderFullMap() {
     g.shadowBlur = 0;
   }
   // supplies Damon has spotted, outdoor only
-  const SPOT = { med: '#ff7a7a', food: '#7ee08a', ammo: '#e8c860', shells: '#e88a6a', buster: '#3ef0a0', note: '#f0ecd0', knife: '#c8ced4', gun: '#c8c8c8' };
+  const SPOT = { med: '#ff7a7a', food: '#7ee08a', ammo: '#e8c860', shells: '#e88a6a', buster: '#4f8cff', note: '#f0ecd0', knife: '#c8ced4', gun: '#c8c8c8' };
   for (const p of pickups) {
     if (!p.seen || !p.it || p.it.done || p.it.indoor || !SPOT[p.type]) continue;
     g.fillStyle = SPOT[p.type];

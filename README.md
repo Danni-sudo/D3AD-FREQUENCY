@@ -4,7 +4,7 @@
 - **Name**: Dead Frequency
 - **Genre**: 3D zombie survival horror, Resident Evil-style fixed-lighting atmosphere and over-the-shoulder camera
 - **Setting**: Ashford Hollow, a small rural town, 2003. A secret government lab (Halvorsen, Project NOCTURNE) caused an outbreak.
-- **Goal**: Find shelter, gather survivors, uncover the truth, and escape Ashford Hollow by reaching the Route 9 evacuation bus.
+- **Goal**: Find shelter, gather survivors, uncover the truth, and escape Ashford Hollow by reaching Station Four on Route 9.
 - **Engine**: Three.js (loaded from CDN) rendering on a Hono app served by Cloudflare Pages
 
 ## Controls
@@ -50,7 +50,7 @@
   1. Get through the church and the cop-zombie fight, then reach the Sheriff's office and Water Plant
   2. Collect the Halvorsen keycard (Sheriff's office) and the generator fuse (Water Plant)
   3. Open the Halvorsen Lab on Route 9 and meet Dr. Anna Kwon
-  4. Reach the Route 9 evacuation bus to win
+  4. Reach Station Four. The Phase Two twist plays on arrival and completes chapter 1
 - Survivors recruited: Ray Dunn (gas station), Dr. Anna Kwon (lab). Marisol Vega has been removed.
 - Pickups: ammo, shotgun shells, pistol, medkits, canned food, and the deputy's backpack
 - Game over and chapter-complete screens
@@ -58,7 +58,7 @@
 - **Design document pass** (from the Dead Frequency GDD):
   - **Knife**: short-range melee (press 3). Stabs the nearest zombie in a front arc, 50 damage.
   - **Clue notes**: 4 readable notes about how the infection began (counter in the HUD as `Clues x/4`). Reading one shows its text.
-  - **Energy buster**: green pickups. For 12 seconds they refill stamina, sprinting does not drain stamina, and movement is faster. A HUD tag shows the time left.
+  - **Energy buster**: blue battery pickups (GDD reference). For 12 seconds they refill stamina, sprinting does not drain stamina, and movement is faster. A HUD tag shows the time left.
   - **Virus blast site**: a green pit at the east edge of town. Touching it infects Damon, who slowly loses health until he uses a medkit (Q). An `INFECTED` HUD tag shows while infected.
   - **Insane people**: masked, cleaver-wielding humans with 90 HP. They spawn in the town and aggro from farther away than walkers.
   - **Abandoned-house buffers**: five more enterable abandoned houses on the south edge, between the town and the blast site.
@@ -86,8 +86,8 @@
 - Full survivor companions following the player
 - Enterable church and lab (currently exterior only)
 - Interior-specific zombie spawns beyond the layout defaults (not tuned)
-- GDD items waiting on a decision: the protagonist name (GDD says Damon Cross, build says Damon Cross), the ending (GDD says Station Four with a Phase Two twist, build says the Route 9 bus), the aim control (GDD says click to aim, build uses hold right click), and trademarked names used in the GDD (Umbrella, Raccoon City, R.P.D.)
-- Energy buster visual is a placeholder. The GDD does not describe it
+- GDD map: Survivor Base (safe zone) marker not yet built
+
 - Map-first view from the GDD (the full map is still a picture view with M)
 - Inventory item use from the backpack screen beyond the existing hotkeys
 - Background music and voice acting
@@ -102,4 +102,4 @@
 - **Platform**: Cloudflare Pages (static `dist/` plus a Hono Worker for `/api/*`)
 - **Status**: Development build running in the sandbox on port 3000. Not yet deployed. Deploy target (Genspark-hosted or the user's own Cloudflare account) is still undecided.
 - **Tech Stack**: Hono, Vite, Wrangler, Three.js 0.160
-- **Last Updated**: 2026-12-08 (GDD pass: knife, clue notes, energy buster, blast-site infection, insane enemies, radio tower, storm, backdrop)
+- **Last Updated**: 2026-12-08 (GDD pass 2: protagonist Damon Cross, Station Four ending with Phase Two twist, blue battery energy buster)
