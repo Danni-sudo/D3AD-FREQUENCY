@@ -306,10 +306,21 @@ scene.add(lightningLight);
 let boltT = rnd(8, 14);
 let boltFlash = 0;
 const wrapBox = (v) => ((((v + RAIN_BOX) % (2 * RAIN_BOX)) + 2 * RAIN_BOX) % (2 * RAIN_BOX)) - RAIN_BOX;
+// cold, snowy-grey dusk used behind the main menu; restored as soon as the game starts
+const TITLE_SKY = new T.Color(0x586880), GAME_SKY = new T.Color(0x04070a), GAME_FOG = new T.Color(0x0a1013);
+let titleLook = null;
+function setTitleLook(on) {
+  if (titleLook === on) return;
+  titleLook = on;
+  scene.background.copy(on ? TITLE_SKY : GAME_SKY);
+  scene.fog.color.copy(on ? TITLE_SKY : GAME_FOG);
+  scene.fog.density = on ? 0.016 : 0.021;
+  moon.intensity = on ? 1.6 : 0.5;
+}
 function updateWeather(dt) {
-  rain.visible = state === 'play';
+  rain.visible = state === 'play' || state === 'title';
   if (!rain.visible) { lightningLight.intensity = 0; return; }
-  const px = player.pos.x, pz = player.pos.z;
+  const px = state === 'title' ? camera.position.x : player.pos.x, pz = state === 'title' ? camera.position.z : player.pos.z;
   for (let i = 0; i < RAIN_N; i++) {
     const d = rainDrops[i];
     d.y -= d.v * dt;
@@ -1773,15 +1784,18 @@ function updatePlayer(dt) {
   const moving = len > 0.01;
   if (moving) { mx /= len; mz /= len; }
   player.aiming = aimHeld;
-  const sprinting = moving && keys.ShiftLeft && !player.aiming && S.stamina > 3;
+  // exhaustion latch: once stamina runs out, no sprinting until it has recovered (stops the sprint/walk flicker)
+  if (S.stamina <= 1) player.exhausted = true;
+  else if (player.exhausted && S.stamina >= 25) player.exhausted = false;
+  const sprinting = moving && keys.ShiftLeft && !player.aiming && !player.exhausted && S.stamina > 1;
   const boost = S.busterT > 0;
   const speed = player.aiming ? 1.3 : sprinting ? (boost ? 8.4 : 6.2) : (boost ? 4.2 : 3.1);
   if (moving) {
     player.pos.x += mx * speed * dt;
     player.pos.z += mz * speed * dt;
   }
-  if (sprinting) { if (!boost) S.stamina -= 26 * dt; }
-  else S.stamina += (player.aiming ? 12 : 16) * dt;
+  if (sprinting) { if (!boost) S.stamina -= 13 * dt; }
+  else S.stamina += (player.aiming ? 16 : player.exhausted ? 18 : 24) * dt;
   S.stamina = clamp(S.stamina, 0, 100);
 
   // jump / gravity
@@ -1989,7 +2003,7 @@ function startGameplay() {
   player.pos.set(START.x, 0, START.z);
   player.yaw = 0;
   player.pitch = 0.28;
-  toast('Ashford Hollow, 2003. Find shelter.');
+  toast('Blackridge, 2003. Find shelter.');
   refreshPause();
 }
 
@@ -2300,6 +2314,14 @@ document.addEventListener('pointerlockchange', () => {
   refreshPause();
 });
 $('pause').addEventListener('click', () => canvas.requestPointerLock());
+// title menu: hint line + controls panel
+for (const b of document.querySelectorAll('#title .menu-item[data-hint]')) {
+  const show = () => { $('menu-hint').textContent = b.dataset.hint; };
+  b.addEventListener('mouseenter', show);
+  b.addEventListener('focus', show);
+}
+$('btn-controls').addEventListener('click', () => { $('controls-panel').hidden = false; $('title-menu').hidden = true; $('menu-hint').hidden = true; });
+$('btn-controls-back').addEventListener('click', () => { $('controls-panel').hidden = true; $('title-menu').hidden = false; $('menu-hint').hidden = false; });
 $('btn-start').addEventListener('click', () => {
   ac();
   $('title').hidden = true;
@@ -2341,10 +2363,13 @@ function frame(now) {
   last = now;
   flashlight.visible = state === 'play';
   if (state === 'title') {
-    const a = now / 9000;
-    camera.position.set(Math.cos(a) * 42, 13, 40 + Math.sin(a) * 42);
-    camera.lookAt(0, 3, 20);
+    // slow, low push-in toward St. Brigid's Church through the mist, like a cold opening shot
+    const k = Math.sin(now / 24000) * 0.5 + 0.5;
+    camera.position.set(-44 + k * 5 + Math.sin(now / 7000) * 0.6, 2.6 + Math.sin(now / 5200) * 0.12, -12 - k * 14);
+    camera.lookAt(-60, 6.5, -58);
+    setTitleLook(true);
   } else if (state === 'cut') {
+    setTitleLook(false);
     updateCut(dt);
   } else if (state === 'churchcut') {
     updateChurchCut(dt);

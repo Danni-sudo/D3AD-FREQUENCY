@@ -3,8 +3,8 @@
 ## Project Overview
 - **Name**: Dead Frequency
 - **Genre**: 3D zombie survival horror, Resident Evil-style fixed-lighting atmosphere and over-the-shoulder camera
-- **Setting**: Ashford Hollow, a small rural town, 2003. A secret government lab (Halvorsen, Project NOCTURNE) caused an outbreak.
-- **Goal**: Find shelter, gather survivors, uncover the truth, and escape Ashford Hollow by reaching Station Four on Route 9.
+- **Setting**: Blackridge, a small rural town, 2003. A secret government lab (Halvorsen, Project NOCTURNE) caused an outbreak.
+- **Goal**: Find shelter, gather survivors, uncover the truth, and escape Blackridge by reaching Station Four on Route 9.
 - **Engine**: Three.js (loaded from CDN) rendering on a Hono app served by Cloudflare Pages
 
 ## Controls

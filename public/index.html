@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dead Frequency</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/game.css">
 </head>
 <body>
@@ -15,10 +18,17 @@
 
   <!-- Title screen -->
   <section id="title" class="screen">
-    <h1 class="game-title">DEAD FREQUENCY</h1>
-    <p class="tagline">Ashford Hollow, 2003. The signal never stopped.</p>
-    <button id="btn-start" type="button">NEW GAME</button>
-    <div class="controls">
+    <div id="title-mist" aria-hidden="true"><span></span><span></span><span></span></div>
+    <header class="title-head">
+      <h1 class="game-title">DEAD FREQUENCY</h1>
+      <p class="tagline">Blackridge, 2003. The signal never stopped.</p>
+    </header>
+    <nav id="title-menu" aria-label="Main menu">
+      <button id="btn-start" type="button" class="menu-item" data-hint="Start a new game.">New Game</button>
+      <button id="btn-controls" type="button" class="menu-item" data-hint="View the controls.">Controls</button>
+    </nav>
+    <div id="menu-hint">Start a new game.</div>
+    <div class="controls" id="controls-panel" hidden>
       <h3>CONTROLS</h3>
       <ul>
         <li><kbd>W A S D</kbd> Move</li>
@@ -33,6 +43,7 @@
         <li><kbd>1</kbd> Pistol &nbsp; <kbd>2</kbd> Shotgun &nbsp; <kbd>3</kbd> Knife</li>
         <li><kbd>R</kbd> Reload &nbsp; <kbd>Esc</kbd> Pause</li>
       </ul>
+      <button id="btn-controls-back" type="button" class="menu-item small">Back</button>
     </div>
   </section>
 
@@ -46,7 +57,7 @@
     <div id="title-card" class="hidden">
       <h2>DEAD FREQUENCY</h2>
       <p>Chapter 1: Dead Air</p>
-      <p class="sub">Ashford Hollow, 2003</p>
+      <p class="sub">Blackridge, 2003</p>
     </div>
   </section>
 
@@ -95,7 +106,7 @@
 
   <section id="over" class="screen" hidden>
     <h2 class="game-title small">YOU DIED</h2>
-    <p>The signal got louder. Damon didn't make it out of Ashford Hollow.</p>
+    <p>The signal got louder. Damon didn't make it out of Blackridge.</p>
     <button id="btn-retry" type="button">TRY AGAIN</button>
   </section>
 
@@ -109,7 +120,7 @@
 
   <!-- World map (M) -->
   <section id="worldmap" class="screen" hidden>
-    <h2 class="game-title small">ASHFORD HOLLOW</h2>
+    <h2 class="game-title small">BLACKRIDGE</h2>
     <p id="map-objective"></p>
     <canvas id="map-canvas" width="900" height="900"></canvas>
     <p class="legend">Arrow: you (facing direction) &middot; Gold ring: current objective &middot; Dashed line: suggested route &middot; Red dots: zombies sensed nearby</p>
