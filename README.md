@@ -40,11 +40,11 @@
 - **Church sequence** (replaces the old Marisol encounter):
   1. Damon forces the St. Brigid's door open (`[E] Force the church door open`).
   2. A short cutscene plays with the camera locked on Damon as he looks around the pews and altar.
-  3. A crawler (low, 40 HP) bursts out of the pews, followed by a walker and a cop zombie.
+  3. Two walkers and a cop zombie come at Damon out of the pews.
   4. The cutscene ends and the zombies are released for Damon to fight.
 - **Deputy backpack**: the cop zombie drops a deputy's backpack when killed. It contains a shotgun and 12 shells, and equipping the shotgun is automatic.
 - **Inventory**: the backpack holds **10 slots**. Without it, Damon has 4 slots. Slots are used by medkits, food, and the shotgun. Shotgun shell reserves are capped at 24. Ammo reserves are capped at 120 with the backpack and 36 without.
-- Zombie types: walker (shambler), crawler (low, 40 HP; only emerges from cover such as pews and furniture, crawls for about 2 seconds, then stands up and walks like a normal zombie for good), and cop (walker carrying the deputy's backpack). Zombies wander, aggro on sight or noise, and respawn over time.
+- Zombie types: walker (shambler), insane (fast masked human), and cop (walker carrying the deputy's backpack). Zombies wander, aggro on sight or noise, and respawn over time.
 - Health, hunger, and stamina systems; starvation damage
 - Story chapter 1 in four stages:
   1. Get through the church and the cop-zombie fight, then reach the Sheriff's office and Water Plant

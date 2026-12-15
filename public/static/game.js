@@ -540,7 +540,7 @@ function makeBuilding(o) {
   const nZ = randInt(L.zombies[0], L.zombies[1]);
   for (let i = 0; i < nZ; i++) {
     const sp = innerSpot(b);
-    if (sp) spawnZombie(sp.x, sp.z, false, Math.random() < 0.3 ? 'crawler' : 'walker');
+    if (sp) spawnZombie(sp.x, sp.z, false, 'walker');
   }
 
   // the outside door, and the leave point used from inside
@@ -656,7 +656,7 @@ function tree(x, z) {
 
 // ---------------------------------------------------------------- church + city builders
 let churchDoorSolid = null;
-let churchCutGroup = null, churchEli = null, churchCrawlC = null, churchWalkerC = null, churchCop = null;
+let churchCutGroup = null, churchEli = null, churchWalkerB = null, churchWalkerC = null, churchCop = null;
 let churchOpened = false, churchT = 0, churchEvents = [];
 
 // St. Brigid's Church, hollow. withSolids=true for the real town, false for the cutscene copy.
@@ -715,10 +715,10 @@ function buildChurchCut() {
   churchEli = makeHuman({ shirt: 0x6a6a70, pants: 0x2a2d33, skin: 0xc99c76, hair: 0x1a1310 });
   churchEli.group.position.set(-60, 0, -46);
   g.add(churchEli.group);
-  churchCrawlC = makeZombie('crawler');
-  churchCrawlC.group.position.set(-63.5, 0, -64.5);
-  churchCrawlC.group.visible = false;
-  g.add(churchCrawlC.group);
+  churchWalkerB = makeZombie('walker');
+  churchWalkerB.group.position.set(-63.5, 0, -64.5);
+  churchWalkerB.group.visible = false;
+  g.add(churchWalkerB.group);
   churchWalkerC = makeZombie('walker');
   churchWalkerC.group.position.set(-56.5, 0, -62);
   churchWalkerC.group.visible = false;
@@ -761,7 +761,7 @@ function startChurchCut() {
   churchCutGroup.visible = true;
   churchT = 0;
   churchEli.group.position.z = -46;
-  churchCrawlC.group.visible = false;
+  churchWalkerB.group.visible = false;
   churchWalkerC.group.visible = false;
   churchCop.group.visible = false;
   $('cut-ui').hidden = false;
@@ -773,8 +773,8 @@ function startChurchCut() {
     { t: 0.2, fn: () => sub('Damon Cross', 'The door gives. Hello? Anybody in here?') },
     { t: 4.3, fn: () => sub('Damon Cross', 'The pews are shoved over. There is blood on the hymnals.') },
     { t: 7.2, fn: () => sub('Damon Cross', `Someone scratched into the altar cloth: 'Do not let it sing.'`) },
-    { t: 9.0, fn: () => { noise(0.5, 0.4, 1500); sub('Damon Cross', 'Something moved under that pew...'); } },
-    { t: 9.6, fn: () => { churchCrawlC.group.visible = true; tone(300, 900, 0.3, 0.3, 'square'); sub('Damon Cross', 'Oh God, it is FAST! Get back!'); } },
+    { t: 9.0, fn: () => { noise(0.5, 0.4, 1500); sub('Damon Cross', 'Someone is standing behind that pew...'); } },
+    { t: 9.6, fn: () => { churchWalkerB.group.visible = true; tone(300, 900, 0.3, 0.3, 'square'); sub('Damon Cross', 'Oh God, it is coming right for me! Get back!'); } },
     { t: 10.8, fn: () => { churchWalkerC.group.visible = true; churchCop.group.visible = true; sub('Damon Cross', `That one is wearing a deputy's uniform. They are all over the church!`); } },
     { t: 12.3, fn: () => sub('Damon Cross', 'I have to shoot them. Now!') },
     { t: 13.5, fn: () => endChurchCut() }
@@ -790,7 +790,7 @@ function updateChurchCut(dt) {
   const walk = clamp((t - 0.5) / 3.5, 0, 1);
   churchEli.group.position.z = lerp(-46, -56, walk);
   animateHuman(churchEli, walk < 1 && t > 0.5 ? 0.8 : 0, dt, 'walk');
-  for (const z of [churchCrawlC, churchWalkerC, churchCop]) {
+  for (const z of [churchWalkerB, churchWalkerC, churchCop]) {
     if (z.group.visible) animateHuman(z, 0, dt, 'reach');
   }
   const cam = churchCam(t);
@@ -818,7 +818,7 @@ function endChurchCut() {
     player.pos.set(-60, 0, -54);
     player.yaw = 0;
     player.pitch = 0.28;
-    spawnZombie(-60.5, -64.5, true, 'crawler');
+    spawnZombie(-60.5, -64.5, true, 'walker');
     spawnZombie(-59.5, -62, true, 'walker');
     spawnZombie(-60, -68.6, true, 'cop');
     spawnZombie(-63.5, -57, true, 'walker');
@@ -1531,7 +1531,7 @@ function evacZone() {
 }
 
 // ---------------------------------------------------------------- zombies
-// zombie kinds: walker (shambler), crawler (fast, low, 40 hp), cop (walker carrying the deputy's backpack)
+// zombie kinds: walker (shambler), insane (fast masked human), cop (walker carrying the deputy's backpack)
 function makeZombie(kind) {
   if (kind === 'insane') {
     // masked, cleaver-wielding human (GDD: insane people)
@@ -1540,13 +1540,6 @@ function makeZombie(kind) {
     mk(0.05, 0.3, 0.16, 0xc3c9d0, i.armR, 0, -0.92, 0.12);  // cleaver
     i.kind = kind;
     return i;
-  }
-  if (kind === 'crawler') {
-    const c = makeHuman({ zombie: true, skin: 0x7d8f5e, shirt: 0x3a2e28, pants: 0x1b1f25, hair: 0x101010 });
-    c.body.rotation.x = 1.2;            // hunched forward, running low
-    c.group.scale.set(1.15, 0.9, 1.15);
-    c.kind = kind;
-    return c;
   }
   const cop = kind === 'cop';
   const h = makeHuman(cop
@@ -1564,13 +1557,11 @@ function spawnZombie(x, z, aggro = false, kind = 'walker') {
   const h = makeZombie(kind);
   h.group.position.set(x, 0, z);
   world.add(h.group);
-  const crawl = kind === 'crawler', insane = kind === 'insane';
+  const insane = kind === 'insane';
   zombies.push({
-    ...h, g: h.group, hp: crawl ? 40 : insane ? 90 : 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
-    speed: crawl ? rnd(1.8, 2.3) : insane ? rnd(2.3, 2.7) : rnd(1.1, 1.7), dmg: crawl ? 8 : insane ? 14 : 6, wanderT: rnd(0, 3), wdir: rnd(0, 6.28),
-    loot: kind === 'cop',
-    // crawlers only crawl out of cover (pews, furniture): crawl briefly, stand up, then walk like every other zombie
-    phase: crawl ? 'crawl' : 'walk', crawlT: rnd(1.8, 2.6), riseT: 0, walkSpeed: rnd(1.1, 1.7)
+    ...h, g: h.group, hp: insane ? 90 : 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
+    speed: insane ? rnd(2.3, 2.7) : rnd(1.1, 1.7), dmg: insane ? 14 : 6, wanderT: rnd(0, 3), wdir: rnd(0, 6.28),
+    loot: kind === 'cop'
   });
   return zombies[zombies.length - 1];
 }
@@ -1605,28 +1596,6 @@ function updateZombies(dt) {
       animateHuman(z, 0, dt, 'walk');
       continue;
     }
-    if (z.phase === 'crawl' && z.aggro) {
-      z.crawlT -= dt;
-      if (z.crawlT <= 0) { z.phase = 'rise'; z.riseT = 0; }
-    }
-    if (z.phase === 'rise') {
-      // standing up: stays put, can't attack, then becomes a normal walker for good
-      z.riseT += dt;
-      const k = Math.min(1, z.riseT / 1.2), e = k * k * (3 - 2 * k);
-      z.body.rotation.x = 1.2 * (1 - e);
-      z.g.scale.set(lerp(1.15, 1, e), lerp(0.9, 1, e), lerp(1.15, 1, e));
-      z.g.rotation.y = angleLerp(z.g.rotation.y, Math.atan2(dx, dz), 6 * dt);
-      animateHuman(z, 0, dt, 'walk');
-      if (k >= 1) {
-        z.phase = 'walk';
-        z.kind = 'walker';
-        z.speed = z.walkSpeed;
-        z.dmg = 6;
-        z.body.rotation.x = 0;
-        z.g.scale.set(1, 1, 1);
-      }
-      continue;
-    }
     if (z.aggro) {
       if (d > 1.05) {
         const sp = z.speed * (z.stagger > 0 ? 0.3 : 1);
@@ -1644,7 +1613,7 @@ function updateZombies(dt) {
         }
       }
       if (d < 25 && Math.random() < dt * 0.08) groan();
-    } else if (z.phase !== 'crawl') {
+    } else {
       z.wanderT -= dt;
       if (z.wanderT <= 0) { z.wdir = rnd(0, 6.28); z.wanderT = rnd(2, 5); }
       pos.x += Math.sin(z.wdir) * 0.5 * dt;
