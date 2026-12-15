@@ -1567,8 +1567,10 @@ function spawnZombie(x, z, aggro = false, kind = 'walker') {
   const crawl = kind === 'crawler', insane = kind === 'insane';
   zombies.push({
     ...h, g: h.group, hp: crawl ? 40 : insane ? 90 : 60, aggro, cool: rnd(0, 0.8), stagger: 0, dead: false, deadT: 0, gone: false,
-    speed: crawl ? rnd(2.6, 3.0) : insane ? rnd(2.3, 2.7) : rnd(1.1, 1.7), dmg: crawl ? 8 : insane ? 14 : 6, wanderT: rnd(0, 3), wdir: rnd(0, 6.28),
-    loot: kind === 'cop'
+    speed: crawl ? rnd(1.8, 2.3) : insane ? rnd(2.3, 2.7) : rnd(1.1, 1.7), dmg: crawl ? 8 : insane ? 14 : 6, wanderT: rnd(0, 3), wdir: rnd(0, 6.28),
+    loot: kind === 'cop',
+    // crawlers only crawl out of cover (pews, furniture): crawl briefly, stand up, then walk like every other zombie
+    phase: crawl ? 'crawl' : 'walk', crawlT: rnd(1.8, 2.6), riseT: 0, walkSpeed: rnd(1.1, 1.7)
   });
   return zombies[zombies.length - 1];
 }
@@ -1603,6 +1605,28 @@ function updateZombies(dt) {
       animateHuman(z, 0, dt, 'walk');
       continue;
     }
+    if (z.phase === 'crawl' && z.aggro) {
+      z.crawlT -= dt;
+      if (z.crawlT <= 0) { z.phase = 'rise'; z.riseT = 0; }
+    }
+    if (z.phase === 'rise') {
+      // standing up: stays put, can't attack, then becomes a normal walker for good
+      z.riseT += dt;
+      const k = Math.min(1, z.riseT / 1.2), e = k * k * (3 - 2 * k);
+      z.body.rotation.x = 1.2 * (1 - e);
+      z.g.scale.set(lerp(1.15, 1, e), lerp(0.9, 1, e), lerp(1.15, 1, e));
+      z.g.rotation.y = angleLerp(z.g.rotation.y, Math.atan2(dx, dz), 6 * dt);
+      animateHuman(z, 0, dt, 'walk');
+      if (k >= 1) {
+        z.phase = 'walk';
+        z.kind = 'walker';
+        z.speed = z.walkSpeed;
+        z.dmg = 6;
+        z.body.rotation.x = 0;
+        z.g.scale.set(1, 1, 1);
+      }
+      continue;
+    }
     if (z.aggro) {
       if (d > 1.05) {
         const sp = z.speed * (z.stagger > 0 ? 0.3 : 1);
@@ -1620,7 +1644,7 @@ function updateZombies(dt) {
         }
       }
       if (d < 25 && Math.random() < dt * 0.08) groan();
-    } else {
+    } else if (z.phase !== 'crawl') {
       z.wanderT -= dt;
       if (z.wanderT <= 0) { z.wdir = rnd(0, 6.28); z.wanderT = rnd(2, 5); }
       pos.x += Math.sin(z.wdir) * 0.5 * dt;
@@ -1924,7 +1948,7 @@ function updateGame(dt) {
           const x = player.pos.x + Math.cos(a) * R, z = player.pos.z + Math.sin(a) * R;
           if (Math.abs(x) < 185 && Math.abs(z) < 180 && !blocked(x, z, 1.2) && !inLab(x, z) && !inChurch(x, z) && !inBuilding(x, z, 1)) {
             const r = Math.random();
-            spawnZombie(x, z, false, r < 0.25 ? 'crawler' : r < 0.4 ? 'insane' : 'walker');
+            spawnZombie(x, z, false, r < 0.15 ? 'insane' : 'walker');
             break;
           }
         }
